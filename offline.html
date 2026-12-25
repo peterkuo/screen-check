@@ -1,0 +1,3209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="author" content="TaiOne">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Screen Check — a minimalist offline display inspection lightboard for dead pixels, backlight bleed, 256-step grayscale, checkerboard contrast, and geometry grid.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Screen Check">
+  <meta property="og:description" content="Precision display inspection lightboard: solid RGB/BW, 256-step grayscale, checkerboard contrast, and geometry grid. 100% offline, zero upload.">
+  <title>Screen Check</title>
+  <meta name="robots" content="noindex">
+  <style>
+:root {
+  --bg: #ffffff;
+  --surface: #f7f7f4;
+  --ink: #17191c;
+  --ink-muted: #4b5058;
+  --accent: #1d4f44;
+  --line: rgba(20, 22, 26, 0.14);
+  --radius: 12px;
+  --tap-min: 44px;
+  --top-gap: 16px;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font: 100%/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+@supports (height: 1svh) {
+  :root {
+    --top-gap: clamp(16px, 2.4svh, 32px);
+  }
+}
+
+@media (max-height: 500px) {
+  :root {
+    --top-gap: 10px;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+/* Full-bleed precision inspection stage */
+.stage {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  cursor: pointer;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+  background: #ffffff;
+  outline: none;
+}
+
+.stage:focus-visible {
+  box-shadow: inset 0 0 0 3px #1d4f44;
+}
+
+body[data-mode="black"] .stage { background: #000000; }
+body[data-mode="red"] .stage { background: #ff0000; }
+body[data-mode="green"] .stage { background: #00ff00; }
+body[data-mode="blue"] .stage { background: #0000ff; }
+body[data-mode="gray"] .stage { background: #000000; }
+body[data-mode="checker"] .stage { background: #000000; }
+body[data-mode="grid"] .stage { background: #000000; }
+
+#patternCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Calibration tick ruler overlay for 256-step grayscale */
+.ruler-overlay {
+  position: fixed;
+  inset-inline: max(14px, env(safe-area-inset-left));
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  z-index: 2;
+}
+
+.ruler-overlay.is-vertical {
+  inset-inline: auto;
+  inset-block: max(112px, calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 78px)) max(156px, calc(env(safe-area-inset-bottom, 0px) + 148px));
+  right: max(18px, env(safe-area-inset-right));
+  top: auto;
+  transform: none;
+  flex-direction: column;
+}
+
+.ruler-overlay span {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(16, 17, 20, 0.72);
+  color: #f4f4f0;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.ruler-overlay[hidden] {
+  display: none;
+}
+
+/* Adaptive frosted instrument HUD */
+.hud {
+  --hud-bg: rgba(248, 248, 245, 0.86);
+  --hud-ink: #16181c;
+  --hud-muted: #464c54;
+  --hud-line: rgba(18, 20, 24, 0.14);
+  --hud-btn-bg: rgba(18, 20, 24, 0.07);
+  --hud-btn-hover: rgba(18, 20, 24, 0.13);
+  --hud-ring: #16181c;
+  --hud-accent-bg: #16181c;
+  --hud-accent-ink: #f8f8f5;
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 10;
+  transition: opacity 0.18s ease;
+}
+
+.hud[data-tone="dark"] {
+  --hud-bg: rgba(15, 17, 20, 0.84);
+  --hud-ink: #f3f4f0;
+  --hud-muted: #bfc4cc;
+  --hud-line: rgba(255, 255, 255, 0.18);
+  --hud-btn-bg: rgba(255, 255, 255, 0.11);
+  --hud-btn-hover: rgba(255, 255, 255, 0.19);
+  --hud-ring: #f3f4f0;
+  --hud-accent-bg: #f3f4f0;
+  --hud-accent-ink: #111316;
+}
+
+.hud.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.hud-bar {
+  pointer-events: auto;
+  background: var(--hud-bg);
+  color: var(--hud-ink);
+  border: 1px solid var(--hud-line);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+
+.hud-top {
+  margin-top: calc(env(safe-area-inset-top, 0px) + var(--top-gap));
+  margin-inline: max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-left));
+  padding: 6px 10px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.brand-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+}
+
+.brand-line strong {
+  font-size: 0.96rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.meta-mark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.meta-mark #version {
+  color: var(--hud-ink);
+  opacity: 0.86;
+  font-weight: 500;
+}
+
+.meta-mark .author-by {
+  color: var(--hud-muted);
+  font-weight: 400;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  max-width: 100%;
+}
+
+button,
+select,
+#offline {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  border-radius: 10px;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 8px 10px;
+  background: var(--hud-btn-bg, #e8e9e4);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:hover,
+select:hover,
+#offline:hover {
+  background: var(--hud-btn-hover, #dcddd7);
+}
+
+button:active {
+  filter: brightness(0.92);
+}
+
+:focus-visible {
+  outline: 2.5px solid #246454;
+  outline-offset: 2px;
+}
+
+.hud[data-tone="dark"] :focus-visible {
+  outline-color: #9be0c9;
+}
+
+.icon-btn {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+}
+
+.help-btn {
+  font-weight: 650;
+  font-size: 1.05rem;
+}
+
+#language {
+  min-width: max(7.4rem, 112px);
+  max-width: 10.5rem;
+  font-size: 0.88rem;
+  padding-inline: 10px 8px;
+  white-space: nowrap;
+  color: var(--hud-ink);
+  background: var(--hud-btn-bg);
+}
+
+#language option {
+  color: #16181c;
+  background: #ffffff;
+}
+
+/* Bottom inspection console */
+.hud-bottom {
+  margin-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  margin-inline: max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-left));
+  width: min(calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)), 44rem);
+  align-self: center;
+  padding: 10px 12px 10px;
+  border-radius: 16px;
+  display: grid;
+  gap: 8px;
+}
+
+.hud-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+
+.mode-primary {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mono-num {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.mode-index {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--hud-muted);
+  white-space: nowrap;
+}
+
+.mode-name {
+  font-size: 0.98rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.mode-spec {
+  font-size: 0.78rem;
+  color: var(--hud-muted);
+  white-space: nowrap;
+}
+
+.sub-options {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--hud-btn-bg);
+}
+
+.sub-options[hidden] {
+  display: none;
+}
+
+.sub-opt-btn {
+  min-width: 44px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 0.78rem;
+  font-family: var(--mono);
+  font-weight: 600;
+  background: transparent;
+  color: var(--hud-muted);
+  white-space: nowrap;
+}
+
+.sub-opt-btn.is-active {
+  background: var(--hud-accent-bg);
+  color: var(--hud-accent-ink);
+}
+
+.sub-opt-btn.is-active:hover {
+  background: var(--hud-accent-bg);
+}
+
+.hud-tip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  font-size: 0.79rem;
+  color: var(--hud-muted);
+  min-height: 1.25rem;
+}
+
+.mode-tip {
+  overflow-wrap: anywhere;
+}
+
+.hud-hint {
+  white-space: nowrap;
+  opacity: 0.88;
+}
+
+.hud-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pattern-rail {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.swatch-btn {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 10px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.swatch-btn:hover {
+  background: var(--hud-btn-bg);
+}
+
+.swatch {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid rgba(128, 128, 128, 0.48);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.swatch-btn.is-active .swatch {
+  transform: scale(1.12);
+  border-color: var(--hud-ring);
+  box-shadow: 0 0 0 2px var(--hud-bg), 0 0 0 4px var(--hud-ring);
+}
+
+.sw-white { background: #ffffff; }
+.sw-black { background: #000000; }
+.sw-red { background: #ff0000; }
+.sw-green { background: #00ff00; }
+.sw-blue { background: #0000ff; }
+.sw-gray { background: linear-gradient(90deg, #000000 0%, #ffffff 100%); }
+.sw-checker {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(45deg, #111 25%, transparent 25%),
+    linear-gradient(-45deg, #111 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #111 75%),
+    linear-gradient(-45deg, transparent 75%, #111 75%);
+  background-size: 10px 10px;
+  background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+}
+.sw-grid {
+  background-color: #111316;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.85) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.85) 1px, transparent 1px);
+  background-size: 7px 7px;
+  background-position: 3px 3px;
+}
+
+/* Non-shifting floating Toast */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(152px, calc(env(safe-area-inset-bottom, 0px) + 148px));
+  transform: translate(-50%, 6px);
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(20, 22, 26, 0.9);
+  color: #f7f7f4;
+  font-size: 0.84rem;
+  font-weight: 500;
+  white-space: nowrap;
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 30;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Global error escape banner */
+.error-banner {
+  position: fixed;
+  inset-inline: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #2b1818;
+  color: #fff3f3;
+  border: 1px solid #8c3f3f;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.88rem;
+}
+
+.error-banner[hidden] {
+  display: none;
+}
+
+.error-banner button {
+  background: #fff3f3;
+  color: #2b1818;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Help dialog — clean light sheet */
+dialog {
+  --hud-btn-bg: #ebece7;
+  --hud-btn-hover: #dddfd8;
+  color: #1c221e;
+  background: #fbfbf8;
+  width: min(92vw, 30rem);
+  max-height: 86dvh;
+  overflow: auto;
+  border: 1px solid #d9dbd2;
+  border-radius: 18px;
+  padding: 18px 20px 20px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
+}
+
+dialog::backdrop {
+  background: rgba(18, 20, 24, 0.5);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+h3 {
+  margin: 1rem 0 0.25rem;
+  font-size: 0.96rem;
+}
+
+p {
+  margin: 0.3rem 0;
+  font-size: 0.93rem;
+  line-height: 1.55;
+}
+
+.muted {
+  color: #525960;
+  font-size: 0.84rem;
+}
+
+/* R053: Share button at top of Help dialog */
+.share-row {
+  margin-bottom: 12px;
+}
+
+.share-btn {
+  width: 100%;
+  min-height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #1d4f44;
+  color: #ffffff;
+  font-weight: 600;
+  border-radius: 12px;
+}
+
+.share-btn:hover {
+  background: #173f36;
+}
+
+.prefs-box {
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: #f1f2ec;
+  border: 1px solid #e0e2d8;
+}
+
+.prefs-box h3 {
+  margin-top: 0;
+}
+
+.pref-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-weight: 550;
+  font-size: 0.94rem;
+  cursor: pointer;
+}
+
+.pref-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: #1d4f44;
+  cursor: pointer;
+}
+
+.help-topics {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.help-topics p {
+  margin: 0;
+}
+
+.shortcuts-line {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f1f2ec;
+  color: #363c42;
+  font-size: 0.78rem;
+  text-align: center;
+  margin: 10px 0 12px;
+}
+
+#update[hidden] {
+  display: none;
+}
+
+#update {
+  max-width: 100%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #e7e9e2;
+  overflow-wrap: anywhere;
+}
+
+#update:disabled {
+  opacity: 0.6;
+}
+
+#updateStatus:not(:empty) {
+  display: block;
+  margin-block: 6px;
+  font-size: 0.92rem;
+}
+
+#offline {
+  display: block;
+  margin-top: 1rem;
+  text-align: center;
+  text-decoration: none;
+  background: #e7e9e2;
+  overflow-wrap: anywhere;
+}
+
+#offline small {
+  color: #4f565d;
+}
+
+#versions {
+  margin-block: 1rem;
+  border-block: 1px solid #d5d7ce;
+  overflow-wrap: anywhere;
+}
+
+#versions summary {
+  display: list-item;
+  margin: 0;
+  padding-block: 12px;
+  min-height: 46px;
+  font-weight: 600;
+  color: #1d4f44;
+  cursor: pointer;
+}
+
+#versions[open] {
+  padding-bottom: 10px;
+}
+
+#versions p {
+  margin: 6px 0 12px;
+  font-size: 0.92rem;
+}
+
+.current-version {
+  font-weight: 600;
+}
+
+#pastVersions {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+#pastVersions li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px solid #d5d7ce;
+  flex-wrap: wrap;
+}
+
+#pastVersions div {
+  flex: 1 0 6rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+#pastVersions time {
+  display: block;
+  font-weight: 400;
+  font-size: 0.84rem;
+  color: #525960;
+}
+
+#pastVersions a,
+#allVersions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  color: inherit;
+  background: #e7e9e2;
+  text-decoration: none;
+  padding: 8px 12px;
+  border-radius: 10px;
+  min-width: 48px;
+  min-height: 44px;
+  text-align: center;
+  touch-action: manipulation;
+}
+
+#pastVersions span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 2 0 max-content;
+  max-width: 100%;
+}
+
+#pastVersions a {
+  flex: 1 0 auto;
+  min-width: 4rem;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+#allVersions {
+  width: 100%;
+  margin-top: 4px;
+}
+
+#versions [hidden] {
+  display: none;
+}
+
+#pastVersions a:active {
+  opacity: 0.72;
+}
+
+footer {
+  border-top: 1px solid #d5d7ce;
+  margin-top: 1.25rem;
+  padding-top: 0.9rem;
+  font-size: 0.9rem;
+}
+
+.footer-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+}
+
+.footer-links a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  color: #1d4f44;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .hud-top {
+    padding: 6px 8px;
+    gap: 4px 8px;
+  }
+
+  .brand-line {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+
+  .header-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .hud-bottom {
+    padding: 9px 10px;
+    gap: 6px;
+  }
+
+  .swatch {
+    width: 19px;
+    height: 19px;
+  }
+
+  .mode-spec {
+    font-size: 0.74rem;
+  }
+}
+
+@media (max-height: 460px) {
+  .hud-tip-row {
+    display: none;
+  }
+
+  .toast {
+    bottom: max(96px, calc(env(safe-area-inset-bottom, 0px) + 92px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+</style>
+</head>
+<body data-tone="light" data-mode="white">
+  <div id="stage" class="stage" tabindex="0" role="application" aria-label="Screen inspection surface">
+    <canvas id="patternCanvas" aria-hidden="true"></canvas>
+    <div id="rulerOverlay" class="ruler-overlay" dir="ltr" aria-hidden="true" hidden>
+      <span>0</span>
+      <span>64</span>
+      <span>128</span>
+      <span>192</span>
+      <span>255</span>
+    </div>
+  </div>
+
+  <div id="hud" class="hud" data-tone="light">
+    <header id="hudTop" class="hud-bar hud-top">
+      <div class="brand-line">
+        <strong id="appTitle">Screen Check</strong>
+        <span class="meta-mark" dir="ltr">
+          <span id="version">v001 · Beta</span>
+          <span class="author-by">by TaiOne</span>
+        </span>
+      </div>
+      <div class="header-actions">
+        <button id="hideHud" type="button" class="icon-btn" aria-label="Hide controls">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.77 21.77 0 0 1 5.06-5.94"/>
+            <path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19"/>
+            <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>
+            <line x1="3" y1="3" x2="21" y2="21"/>
+          </svg>
+        </button>
+        <button id="fullscreen" type="button" class="icon-btn" aria-label="Fullscreen">
+          <svg id="fsEnterIcon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 3 21 3 21 9"/>
+            <polyline points="9 21 3 21 3 15"/>
+            <line x1="21" y1="3" x2="14" y2="10"/>
+            <line x1="3" y1="21" x2="10" y2="14"/>
+          </svg>
+          <svg id="fsExitIcon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <polyline points="4 14 10 14 10 20"/>
+            <polyline points="20 10 14 10 14 4"/>
+            <line x1="14" y1="10" x2="21" y2="3"/>
+            <line x1="3" y1="21" x2="10" y2="14"/>
+          </svg>
+        </button>
+        <select id="language" aria-label="Language"></select>
+        <button id="help" type="button" class="icon-btn help-btn" aria-label="Help" aria-haspopup="dialog">?</button>
+      </div>
+    </header>
+
+    <section id="hudBottom" class="hud-bar hud-bottom" aria-label="Inspection controls">
+      <div class="hud-meta-row">
+        <div class="mode-primary">
+          <span id="modeIndex" class="mono-num mode-index" dir="ltr">01 / 08</span>
+          <span id="modeName" class="mode-name">Pure White</span>
+        </div>
+        <span id="modeSpec" class="mono-num mode-spec" dir="ltr">#FFFFFF · RGB 255, 255, 255</span>
+        <div id="subOptions" class="sub-options" role="group" aria-label="Pattern options" hidden></div>
+      </div>
+
+      <div class="hud-tip-row">
+        <span id="modeTip" class="mode-tip">Uniformity, color tint, dust &amp; bright spots</span>
+        <span id="hudHint" class="hud-hint" data-text="hudHint">Swipe to switch · Tap screen to hide HUD</span>
+      </div>
+
+      <div class="hud-controls-row" dir="ltr">
+        <button id="prev" type="button" class="icon-btn nav-btn" aria-label="Previous pattern">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"/>
+          </svg>
+        </button>
+        <nav id="patternRail" class="pattern-rail" aria-label="Test patterns">
+          <button type="button" class="swatch-btn is-active" data-mode="white" aria-label="Pure White" aria-pressed="true"><span class="swatch sw-white"></span></button>
+          <button type="button" class="swatch-btn" data-mode="black" aria-label="Pure Black" aria-pressed="false"><span class="swatch sw-black"></span></button>
+          <button type="button" class="swatch-btn" data-mode="red" aria-label="Pure Red" aria-pressed="false"><span class="swatch sw-red"></span></button>
+          <button type="button" class="swatch-btn" data-mode="green" aria-label="Pure Green" aria-pressed="false"><span class="swatch sw-green"></span></button>
+          <button type="button" class="swatch-btn" data-mode="blue" aria-label="Pure Blue" aria-pressed="false"><span class="swatch sw-blue"></span></button>
+          <button type="button" class="swatch-btn" data-mode="gray" aria-label="256-Step Grayscale" aria-pressed="false"><span class="swatch sw-gray"></span></button>
+          <button type="button" class="swatch-btn" data-mode="checker" aria-label="Checkerboard Contrast" aria-pressed="false"><span class="swatch sw-checker"></span></button>
+          <button type="button" class="swatch-btn" data-mode="grid" aria-label="Geometry Grid" aria-pressed="false"><span class="swatch sw-grid"></span></button>
+        </nav>
+        <button id="next" type="button" class="icon-btn nav-btn" aria-label="Next pattern">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6"/>
+          </svg>
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <div id="errorBanner" class="error-banner" role="alert" hidden>
+    <span id="errorText" data-text="unexpectedError">Unexpected error occurred. Reload to continue.</span>
+    <button id="reloadApp" type="button" data-text="reloadApp">Reset &amp; reload</button>
+  </div>
+
+  <dialog aria-labelledby="guide">
+    <form method="dialog" class="dialog-head">
+      <h2 id="guide" data-text="help">Help</h2>
+      <button id="close" type="button" class="icon-btn" aria-label="Close" value="cancel">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </form>
+
+    <div class="share-row">
+      <button id="shareBtn" type="button" class="share-btn">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>
+          <polyline points="16 6 12 2 8 6"/>
+          <line x1="12" y1="2" x2="12" y2="15"/>
+        </svg>
+        <span data-text="share">Share this tool</span>
+      </button>
+    </div>
+
+    <div class="prefs-box">
+      <h3 data-text="prefsTitle">Preferences</h3>
+      <label class="pref-row" for="wakeLockToggle">
+        <input id="wakeLockToggle" type="checkbox">
+        <span data-text="wakeLock">Keep screen awake</span>
+      </label>
+      <p id="wakeLockNote" class="muted" data-text="wakeLockHint"></p>
+    </div>
+
+    <div id="helpTopics" class="help-topics"></div>
+
+    <p class="shortcuts-line mono-num" dir="ltr" data-text="shortcutsLine">← / → · 1–8 · H / Space · F · O · ? · Esc</p>
+
+    <p data-text="fixedVersion"></p>
+
+    <footer>
+      <p data-text="author"></p>
+      <div class="footer-links">
+        <a id="otherApps" href="https://peterkuo.github.io/webApps/" target="_blank" rel="noopener noreferrer" data-text="otherApps">More apps by TaiOne ↗</a>
+        <a id="feedback" href="https://peterkuo.github.io/webApps/feedback/?app=screen-check&amp;lang=en" target="_blank" rel="noopener noreferrer" data-text="feedback">Report issue / suggestion / wish</a>
+        <details dir="ltr" lang="en"><summary>© 2026 TaiOne · MIT License</summary><pre>MIT License
+
+Copyright (c) 2026 TaiOne
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</pre></details>
+      </div>
+    </footer>
+  </dialog>
+<script>
+const RELEASE = 'v001';
+</script>
+<script>
+'use strict';
+
+const messages = {
+  "en": {
+    "name": "English",
+    "appTitle": "Screen Check",
+    "pastTitle": "Version history",
+    "pastCurrent": "Current version",
+    "pastHint": "Open a fixed version in a new tab with separate settings, or download its HTML file. Your current app stays unchanged.",
+    "openPast": "Open",
+    "savePast": "Download",
+    "pastAll": "Show all versions",
+    "pastLoading": "Loading…",
+    "pastEmpty": "No earlier versions available.",
+    "pastUnavailable": "Connect to the internet and reopen version history to retry.",
+    "language": "Language",
+    "auto": "Automatic",
+    "help": "Help",
+    "close": "Close",
+    "installApple": "In Safari, tap Share → Add to Home Screen → Add.",
+    "installAndroid": "In Chrome, open the ⋮ menu and choose Install or Add to Home screen. Follow the prompts.",
+    "download": "Download offline HTML",
+    "browserUpdates": "Your browser checks for updates when you open this page.",
+    "updates": "To update this installed app, select “Check for updates and install”. The new version takes effect next time you open it.",
+    "downloadHelp": "Save the current version as an offline HTML file. This does not update the installed app. Download again for a newer version.",
+    "fixedVersion": "The HTML file never updates itself, even online. Download it again for a newer version.",
+    "author": "TaiOne sounds like Taiwan. If these little tools make your day a bit easier, I hope they’ll bring Taiwan a little closer to your heart.",
+    "otherApps": "More apps by TaiOne ↗",
+    "feedback": "Report issue / suggestion / wish",
+    "checkUpdate": "Check for updates and install",
+    "checking": "Checking…",
+    "latest": "Already up to date.",
+    "updated": "Update saved. It will apply next time you open the app.",
+    "updateFailed": "Update failed. Try again when online.",
+    "share": "Share this tool",
+    "copiedLink": "Link copied",
+    "copyFailed": "Could not copy link",
+    "prefsTitle": "Preferences",
+    "wakeLock": "Keep screen awake",
+    "wakeLockHint": "Prevents dimming during inspection when supported by the browser.",
+    "wakeLockActive": "Screen wake lock is active.",
+    "wakeLockUnsupported": "Not supported in this browser.",
+    "hudHint": "Swipe to switch · Tap screen to hide HUD",
+    "tapToRestore": "Controls hidden — tap screen or press Esc to show",
+    "stageLabel": "Screen inspection surface",
+    "patternsLabel": "Test patterns",
+    "controlsLabel": "Inspection controls",
+    "hideHud": "Hide controls",
+    "fullscreen": "Fullscreen",
+    "exitFullscreen": "Exit fullscreen",
+    "fullscreenUnavailable": "Fullscreen is not available here",
+    "prev": "Previous pattern",
+    "next": "Next pattern",
+    "optHoriz": "H",
+    "optVert": "V",
+    "optDark": "Dark",
+    "optLight": "Light",
+    "modeWhite": "Pure White",
+    "tipWhite": "Uniformity, color tint, dust & bright spots",
+    "modeBlack": "Pure Black",
+    "tipBlack": "Backlight bleed, IPS glow & stuck bright pixels",
+    "modeRed": "Pure Red",
+    "tipRed": "Red subpixel integrity & dark/stuck dots",
+    "modeGreen": "Pure Green",
+    "tipGreen": "Green subpixel integrity & dead pixels",
+    "modeBlue": "Pure Blue",
+    "tipBlue": "Blue subpixel integrity & emitter wear",
+    "modeGray": "256-Step Grayscale",
+    "tipGray": "Gradient smoothness, banding & black crush",
+    "modeChecker": "Checkerboard Contrast",
+    "tipChecker": "ANSI contrast, sharpness & inversion crosstalk",
+    "modeGrid": "Geometry Grid",
+    "tipGrid": "Edge alignment, bezel clipping & aspect ratio",
+    "topicModes": "**8 hardware patterns.** Pure White, Pure Black, Red, Green, Blue, 256-step Grayscale, Checkerboard contrast, and 1px Geometry Grid.",
+    "topicHud": "**Zero-distraction view.** Swipe left or right to switch patterns, or tap the open canvas to **hide or show controls** for edge-to-edge inspection.",
+    "topicInspect": "**Practical tips.** Set display brightness to maximum, inspect Pure Black in a dim room for backlight bleed, and use **1px Checkerboard** or **Geometry Grid** to check scaling and borders.",
+    "topicPrivacy": "**Offline & private.** Everything runs locally in your browser with zero uploads and no camera or microphone access.",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "Unexpected error occurred. Reload to continue.",
+    "reloadApp": "Reset & reload"
+  },
+  "zh-TW": {
+    "name": "繁體中文",
+    "appTitle": "螢幕檢驗燈板",
+    "pastTitle": "歷史版本",
+    "pastCurrent": "目前版本",
+    "pastHint": "開啟舊版會另開分頁，版本固定、設定分開保存，不影響目前版本。也可下載單檔 HTML。",
+    "openPast": "開啟",
+    "savePast": "下載",
+    "pastAll": "顯示全部版本",
+    "pastLoading": "載入中…",
+    "pastEmpty": "目前沒有可用的舊版。",
+    "pastUnavailable": "無法載入。請確認網路連線後重新展開歷史版本。",
+    "language": "語言",
+    "auto": "自動偵測",
+    "help": "使用說明",
+    "close": "關閉",
+    "installApple": "在 Safari 點「分享」→「加入主畫面」→「加入」。",
+    "installAndroid": "在 Chrome 點「⋮」，選擇「安裝」或「加到主畫面」，再依畫面提示操作。",
+    "download": "下載離線版 HTML",
+    "browserUpdates": "連網開啟或重新載入時，瀏覽器會自動檢查並套用新版。",
+    "updates": "主畫面版只在你按「檢查更新並安裝」時更新，下次開啟時生效。",
+    "downloadHelp": "另存目前版本為離線 HTML。下載不會更新主畫面版。要用新版，請更新後再下載。",
+    "fixedVersion": "離線 HTML 即使連網也不會自動更新。想用新版時，請重新下載。",
+    "author": "TaiOne，諧音「臺灣」。希望你喜歡這些小工具，也因此多喜歡臺灣一點。",
+    "otherApps": "查看 TaiOne 的其他應用程式 ↗",
+    "feedback": "回報問題／建議／敲碗",
+    "checkUpdate": "檢查更新並安裝",
+    "checking": "檢查中…",
+    "latest": "已是最新版。",
+    "updated": "新版已下載，下次開啟時生效。",
+    "updateFailed": "更新失敗，請確認連線後再試。",
+    "share": "分享此工具",
+    "copiedLink": "已複製連結",
+    "copyFailed": "無法複製連結",
+    "prefsTitle": "偏好設定",
+    "wakeLock": "保持螢幕恆亮",
+    "wakeLockHint": "檢驗期間避免自動休眠（需瀏覽器支援）。",
+    "wakeLockActive": "已啟用螢幕恆亮。",
+    "wakeLockUnsupported": "目前瀏覽器不支援此功能。",
+    "hudHint": "左右滑切換 · 點畫面隱藏控制列",
+    "tapToRestore": "已隱藏控制列 — 點畫面或按 Esc 恢復",
+    "stageLabel": "螢幕檢驗畫面",
+    "patternsLabel": "檢驗圖卡",
+    "controlsLabel": "檢驗控制列",
+    "hideHud": "隱藏控制列",
+    "fullscreen": "全螢幕",
+    "exitFullscreen": "結束全螢幕",
+    "fullscreenUnavailable": "目前環境不支援全螢幕",
+    "prev": "上一張圖卡",
+    "next": "下一張圖卡",
+    "optHoriz": "橫向",
+    "optVert": "直向",
+    "optDark": "深底",
+    "optLight": "淺底",
+    "modeWhite": "純白",
+    "tipWhite": "均勻度、色偏、入塵與亮斑",
+    "modeBlack": "純黑",
+    "tipBlack": "漏光、IPS Glow 與暗畫面亮點",
+    "modeRed": "純紅",
+    "tipRed": "紅色子像素與暗點／壞點",
+    "modeGreen": "純綠",
+    "tipGreen": "綠色子像素與壞點檢查",
+    "modeBlue": "純藍",
+    "tipBlue": "藍色子像素與老化烙印",
+    "modeGray": "256 階灰階",
+    "tipGray": "階調平順度、斷階與黑階壓縮",
+    "modeChecker": "棋盤格對比",
+    "tipChecker": "ANSI 對比、銳利度與串擾",
+    "modeGrid": "幾何網格",
+    "tipGrid": "邊緣裁切、正圓比例與對齊",
+    "topicModes": "**8 張硬體檢驗圖卡。**涵蓋純白、純黑、純紅／綠／藍、256 階灰階漸層、棋盤格對比與 1px 幾何網格。",
+    "topicHud": "**無干擾全螢幕。**單指左右滑動即可切換；輕點空白處可**隱藏或顯示控制列**，避免遮擋邊角壞點。",
+    "topicInspect": "**驗機建議。**先將螢幕亮度調至最高，純黑模式建議在暗處檢查漏光，再用 **1px 棋盤格**與**幾何網格**核對銳利度與邊框裁切。",
+    "topicPrivacy": "**離線且私密。**純本機前端運算，零上傳、免登入，不要求相機或麥克風權限。",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "發生未預期錯誤，重新載入即可繼續。",
+    "reloadApp": "重設並重新載入"
+  },
+  "zh-CN": {
+    "name": "简体中文",
+    "appTitle": "屏幕检验灯板",
+    "pastTitle": "历史版本",
+    "pastCurrent": "当前版本",
+    "pastHint": "旧版会在新标签页中打开，版本固定，设置单独保存，不影响当前版本。也可下载单个 HTML 文件。",
+    "openPast": "打开",
+    "savePast": "下载",
+    "pastAll": "显示全部版本",
+    "pastLoading": "正在加载…",
+    "pastEmpty": "暂无可用的旧版。",
+    "pastUnavailable": "加载失败。请联网后重新展开历史版本。",
+    "language": "语言",
+    "auto": "自动检测",
+    "help": "使用说明",
+    "close": "关闭",
+    "installApple": "在 Safari 中点“分享”→“添加到主屏幕”→“添加”。",
+    "installAndroid": "在 Chrome 中点按“⋮”，选择“安装”或“添加到主屏幕”，再按提示操作。",
+    "download": "下载离线版 HTML",
+    "browserUpdates": "浏览器每次打开时自动检查并更新。",
+    "updates": "主屏幕版仅在你点击“检查更新并安装”时更新，下次打开时生效。",
+    "downloadHelp": "将当前版本另存为离线 HTML。下载不会更新已安装的应用。更新后请重新下载。",
+    "fixedVersion": "离线 HTML 即使联网也不会自动更新。想用新版时，请重新下载。",
+    "author": "TaiOne，谐音“台湾”。希望你喜欢这些小工具，也因此多喜欢台湾一点。",
+    "otherApps": "查看 TaiOne 的其他应用 ↗",
+    "feedback": "反馈问题／建议／许愿",
+    "checkUpdate": "检查更新并安装",
+    "checking": "检查中…",
+    "latest": "已是最新版。",
+    "updated": "新版已下载，下次打开时生效。",
+    "updateFailed": "更新失败，请检查网络后重试。",
+    "share": "分享此工具",
+    "copiedLink": "已复制链接",
+    "copyFailed": "无法复制链接",
+    "prefsTitle": "偏好设置",
+    "wakeLock": "保持屏幕常亮",
+    "wakeLockHint": "检验期间避免自动息屏（需浏览器支持）。",
+    "wakeLockActive": "已启用屏幕常亮。",
+    "wakeLockUnsupported": "当前浏览器不支持此功能。",
+    "hudHint": "左右滑切换 · 点画面隐藏控制栏",
+    "tapToRestore": "已隐藏控制栏 — 点画面或按 Esc 恢复",
+    "stageLabel": "屏幕检验画面",
+    "patternsLabel": "检验图卡",
+    "controlsLabel": "检验控制栏",
+    "hideHud": "隐藏控制栏",
+    "fullscreen": "全屏",
+    "exitFullscreen": "退出全屏",
+    "fullscreenUnavailable": "当前环境不支持全屏",
+    "prev": "上一张图卡",
+    "next": "下一张图卡",
+    "optHoriz": "横向",
+    "optVert": "纵向",
+    "optDark": "深底",
+    "optLight": "浅底",
+    "modeWhite": "纯白",
+    "tipWhite": "均匀度、偏色、灰尘与亮斑",
+    "modeBlack": "纯黑",
+    "tipBlack": "漏光、IPS Glow 与暗屏亮点",
+    "modeRed": "纯红",
+    "tipRed": "红色子像素与暗点/坏点",
+    "modeGreen": "纯绿",
+    "tipGreen": "绿色子像素与坏点检查",
+    "modeBlue": "纯蓝",
+    "tipBlue": "蓝色子像素与老化残影",
+    "modeGray": "256 阶灰阶",
+    "tipGray": "灰阶过渡、断层与黑阶压缩",
+    "modeChecker": "棋盘格对比",
+    "tipChecker": "ANSI 对比、锐利度与串扰",
+    "modeGrid": "几何网格",
+    "tipGrid": "边缘裁切、正圆比例与对齐",
+    "topicModes": "**8 张硬件检验图卡。**涵盖纯白、纯黑、纯红/绿/蓝、256 阶灰阶渐变、棋盘格对比与 1px 几何网格。",
+    "topicHud": "**无干扰全屏。**单指左右滑动即可切换；轻点空白处可**隐藏或显示控制栏**，避免遮挡边角坏点。",
+    "topicInspect": "**验机建议。**先将亮度调至最高，纯黑模式建议在暗处检查漏光，再用 **1px 棋盘格**与**几何网格**检查锐度与边框裁切。",
+    "topicPrivacy": "**离线且私密。**纯本地运行，零上传、免登录，不请求相机或麦克风权限。",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "发生意外错误，重新加载即可继续。",
+    "reloadApp": "重置并重新加载"
+  },
+  "ja": {
+    "name": "日本語",
+    "appTitle": "画面チェック灯板",
+    "pastTitle": "バージョン履歴",
+    "pastCurrent": "現在のバージョン",
+    "pastHint": "旧版は別のタブで開きます。自動更新はなく、設定は別に保存されます。現在の版には影響しません。HTML ファイルもダウンロードできます。",
+    "openPast": "開く",
+    "savePast": "ダウンロード",
+    "pastAll": "すべてのバージョンを表示",
+    "pastLoading": "読み込み中…",
+    "pastEmpty": "利用できる旧版はありません。",
+    "pastUnavailable": "接続を確認して履歴を開き直してください。",
+    "language": "言語",
+    "auto": "自動",
+    "help": "使い方",
+    "close": "閉じる",
+    "installApple": "Safari で「共有」→「ホーム画面に追加」→「追加」。",
+    "installAndroid": "Chrome で「⋮」をタップし、「インストール」または「ホーム画面に追加」を選んで画面の指示に従います。",
+    "download": "オフライン版 HTML を保存",
+    "browserUpdates": "ブラウザでは開くたびに更新を確認します。",
+    "updates": "インストール版は「更新を確認してインストール」を押したときだけ更新され、次回起動時に反映されます。",
+    "downloadHelp": "現在の版をオフライン用 HTML として保存します。インストール版は更新されません。更新後に再度ダウンロードしてください。",
+    "fixedVersion": "HTML ファイルはオンラインでも自動更新されません。新版を使うには再度ダウンロードしてください。",
+    "author": "TaiOne は「台湾」と響きが似ています。この小さなツールを気に入って、台湾のことも少し好きになってくれたらうれしいです。",
+    "otherApps": "TaiOne の他のアプリ ↗",
+    "feedback": "不具合報告・ご提案・リクエスト",
+    "checkUpdate": "更新を確認してインストール",
+    "checking": "確認中…",
+    "latest": "最新のバージョンです。",
+    "updated": "次回起動時に新しいバージョンが適用されます。",
+    "updateFailed": "更新できませんでした。接続を確認して再試行してください。",
+    "share": "このツールを共有",
+    "copiedLink": "リンクをコピーしました",
+    "copyFailed": "コピーできませんでした",
+    "prefsTitle": "設定",
+    "wakeLock": "画面を点灯したままにする",
+    "wakeLockHint": "対応ブラウザで検査中の自動スリープを防ぎます。",
+    "wakeLockActive": "画面のスリープ防止が有効です。",
+    "wakeLockUnsupported": "このブラウザでは非対応です。",
+    "hudHint": "スワイプで切替 · 画面タップで非表示",
+    "tapToRestore": "操作バーを非表示中 — タップまたは Esc で表示",
+    "stageLabel": "画面検査サーフェス",
+    "patternsLabel": "検査パターン",
+    "controlsLabel": "検査コントロール",
+    "hideHud": "操作バーを隠す",
+    "fullscreen": "全画面",
+    "exitFullscreen": "全画面を終了",
+    "fullscreenUnavailable": "ここでは全画面を利用できません",
+    "prev": "前のパターン",
+    "next": "次のパターン",
+    "optHoriz": "横",
+    "optVert": "縦",
+    "optDark": "暗",
+    "optLight": "明",
+    "modeWhite": "純白",
+    "tipWhite": "ムラ・色かぶり・ホコリ・輝点",
+    "modeBlack": "純黒",
+    "tipBlack": "光漏れ・IPS グロー・常時点灯ドット",
+    "modeRed": "純赤",
+    "tipRed": "赤サブピクセル・ドット抜け",
+    "modeGreen": "純緑",
+    "tipGreen": "緑サブピクセル・ドット抜け",
+    "modeBlue": "純青",
+    "tipBlue": "青サブピクセル・焼き付き確認",
+    "modeGray": "256 階調グレー",
+    "tipGray": "階調の滑らかさ・バンディング",
+    "modeChecker": "市松コントラスト",
+    "tipChecker": "ANSI コントラスト・鮮鋭度・干渉",
+    "modeGrid": "幾何グリッド",
+    "tipGrid": "端の欠け・縦横比・水平垂直",
+    "topicModes": "**8 種の検査パターン。**純白・純黒・赤/緑/青・256 階調グレー・市松コントラスト・1px 幾何グリッドを搭載。",
+    "topicHud": "**無干渉ビュー。**左右スワイプでパターンを切替。背景をタップして**操作バーを隠す/表示**できます。",
+    "topicInspect": "**確認のコツ。**輝度を最大にし、純黒は暗い場所で光漏れを確認。**1px 市松**と**グリッド**で端の欠けや鮮鋭度を見ます。",
+    "topicPrivacy": "**オフライン・プライバシー重視。**すべて端末内で動作し、送信や権限要求はありません。",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "エラーが発生しました。再読み込みしてください。",
+    "reloadApp": "リセットして再読み込み"
+  },
+  "ko": {
+    "name": "한국어",
+    "appTitle": "화면 점검 라이트",
+    "pastTitle": "버전 기록",
+    "pastCurrent": "현재 버전",
+    "pastHint": "이전 버전은 새 탭에서 열리며 자동으로 업데이트되지 않습니다. 설정은 별도로 저장되며 현재 버전에는 영향을 주지 않습니다. HTML 파일도 받을 수 있습니다.",
+    "openPast": "열기",
+    "savePast": "다운로드",
+    "pastAll": "모든 버전 표시",
+    "pastLoading": "불러오는 중…",
+    "pastEmpty": "사용 가능한 이전 버전이 없습니다.",
+    "pastUnavailable": "인터넷 연결을 확인하고 버전 기록을 다시 여세요.",
+    "language": "언어",
+    "auto": "자동",
+    "help": "도움말",
+    "close": "닫기",
+    "installApple": "Safari에서 공유 → 홈 화면에 추가 → 추가를 탭하세요.",
+    "installAndroid": "Chrome에서 ⋮ 메뉴를 열고 설치 또는 홈 화면에 추가를 선택한 다음 화면 안내를 따르세요.",
+    "download": "오프라인 HTML 다운로드",
+    "browserUpdates": "브라우저에서는 열 때마다 업데이트를 확인합니다.",
+    "updates": "설치된 앱은 ‘업데이트 확인 및 설치’를 누를 때만 업데이트됩니다. 다음 실행부터 적용됩니다.",
+    "downloadHelp": "현재 버전을 오프라인 HTML로 저장합니다. 설치된 앱은 업데이트되지 않습니다. 업데이트 후 다시 다운로드하세요.",
+    "fixedVersion": "HTML 파일은 인터넷에 연결해도 자동으로 업데이트되지 않습니다. 새 버전은 다시 다운로드하세요.",
+    "author": "TaiOne은 대만의 영어 이름인 Taiwan과 발음이 비슷해요. 이 작은 도구들이 마음에 드셨다면 대만도 조금 더 좋아해 주시면 좋겠어요.",
+    "otherApps": "TaiOne의 다른 앱 보기 ↗",
+    "feedback": "문제 신고 / 제안 / 새 앱 요청",
+    "checkUpdate": "업데이트 확인 및 설치",
+    "checking": "확인 중…",
+    "latest": "최신 버전입니다.",
+    "updated": "새 버전은 다음에 열 때 적용됩니다.",
+    "updateFailed": "업데이트에 실패했습니다. 연결을 확인하고 다시 시도하세요.",
+    "share": "이 도구 공유",
+    "copiedLink": "링크가 복사되었습니다",
+    "copyFailed": "복사할 수 없습니다",
+    "prefsTitle": "환경설정",
+    "wakeLock": "화면 켜짐 유지",
+    "wakeLockHint": "지원되는 브라우저에서 점검 중 절전을 방지합니다.",
+    "wakeLockActive": "화면 꺼짐 방지가 활성화되었습니다.",
+    "wakeLockUnsupported": "이 브라우저에서는 지원되지 않습니다.",
+    "hudHint": "스와이프로 전환 · 탭하여 숨기기",
+    "tapToRestore": "컨트롤 숨김 — 화면을 탭하거나 Esc 키를 누르세요",
+    "stageLabel": "화면 점검 영역",
+    "patternsLabel": "점검 패턴",
+    "controlsLabel": "점검 컨트롤",
+    "hideHud": "컨트롤 숨기기",
+    "fullscreen": "전체 화면",
+    "exitFullscreen": "전체 화면 종료",
+    "fullscreenUnavailable": "전체 화면을 사용할 수 없습니다",
+    "prev": "이전 패턴",
+    "next": "다음 패턴",
+    "optHoriz": "가로",
+    "optVert": "세로",
+    "optDark": "어두운",
+    "optLight": "밝은",
+    "modeWhite": "순백색",
+    "tipWhite": "균일도, 색 편차, 먼지 및 밝은 반점",
+    "modeBlack": "순흑색",
+    "tipBlack": "빛샘, IPS 글로우 및 휘점",
+    "modeRed": "순적색",
+    "tipRed": "적색 서브픽셀 및 불량 화소",
+    "modeGreen": "순녹색",
+    "tipGreen": "녹색 서브픽셀 및 불량 화소",
+    "modeBlue": "순청색",
+    "tipBlue": "청색 서브픽셀 및 번인 점검",
+    "modeGray": "256단계 그레이",
+    "tipGray": "계조 부드러움 및 밴딩",
+    "modeChecker": "체커보드 대비",
+    "tipChecker": "ANSI 대비, 선명도 및 간섭",
+    "modeGrid": "기하 그리드",
+    "tipGrid": "모서리 잘림, 비율 및 정렬",
+    "topicModes": "**8가지 하드웨어 패턴.** 순백, 순흑, 적/녹/청, 256단계 회색, 체커보드 대비, 1px 기하 그리드를 제공합니다.",
+    "topicHud": "**방해 없는 전체 화면.** 좌우로 스와이프해 전환하고, 빈 화면을 탭해 **컨트롤을 숨기거나 표시**하세요.",
+    "topicInspect": "**점검 팁.** 밝기를 최대로 높이고 순흑은 어두운 곳에서 빛샘을 확인하세요. **1px 체커보드**와 **그리드**로 선명도와 테두리를 점검합니다.",
+    "topicPrivacy": "**오프라인 및 보안.** 모든 처리가 브라우저 안에서 이루어지며 업로드나 권한 요청이 없습니다.",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "오류가 발생했습니다. 새로고침해 계속하세요.",
+    "reloadApp": "초기화 및 새로고침"
+  },
+  "es": {
+    "name": "Español",
+    "appTitle": "Prueba de pantalla",
+    "pastTitle": "Historial de versiones",
+    "pastCurrent": "Versión actual",
+    "pastHint": "Abre una versión fija en otra pestaña con ajustes independientes o descarga el archivo HTML. La versión actual no cambia.",
+    "openPast": "Abrir",
+    "savePast": "Descargar",
+    "pastAll": "Ver todas las versiones",
+    "pastLoading": "Cargando…",
+    "pastEmpty": "No hay versiones anteriores disponibles.",
+    "pastUnavailable": "Comprueba la conexión y vuelve a abrir el historial.",
+    "language": "Idioma",
+    "auto": "Automático",
+    "help": "Ayuda",
+    "close": "Cerrar",
+    "installApple": "En Safari, toca Compartir → Añadir a pantalla de inicio → Añadir.",
+    "installAndroid": "En Chrome, abre el menú ⋮, elige Instalar o Añadir a la pantalla de inicio y sigue las instrucciones.",
+    "download": "Descargar HTML sin conexión",
+    "browserUpdates": "El navegador busca actualizaciones al abrir la página.",
+    "updates": "Para actualizar la aplicación instalada, pulsa «Buscar e instalar actualizaciones». El cambio se aplicará al volver a abrirla.",
+    "downloadHelp": "Guarda la versión actual como HTML sin conexión. La descarga no actualiza la aplicación instalada. Vuelve a descargar el archivo tras actualizar.",
+    "fixedVersion": "El archivo HTML no se actualiza automáticamente, ni siquiera con conexión. Vuelve a descargarlo para obtener una versión nueva.",
+    "author": "TaiOne suena a Taiwán. Si te gustan estas pequeñas herramientas, espero que también le tomes un poco más de cariño a Taiwán.",
+    "otherApps": "Más aplicaciones de TaiOne ↗",
+    "feedback": "Reportar problema / sugerencia / idea",
+    "checkUpdate": "Buscar e instalar actualizaciones",
+    "checking": "Buscando…",
+    "latest": "Ya tienes la última versión.",
+    "updated": "La actualización se aplicará la próxima vez que abras la aplicación.",
+    "updateFailed": "No se pudo actualizar. Comprueba la conexión y vuelve a intentarlo.",
+    "share": "Compartir herramienta",
+    "copiedLink": "Enlace copiado",
+    "copyFailed": "No se pudo copiar",
+    "prefsTitle": "Preferencias",
+    "wakeLock": "Mantener pantalla encendida",
+    "wakeLockHint": "Evita el apagado durante la prueba si el navegador lo admite.",
+    "wakeLockActive": "Bloqueo de suspensión activo.",
+    "wakeLockUnsupported": "No compatible en este navegador.",
+    "hudHint": "Desliza para cambiar · Toca para ocultar",
+    "tapToRestore": "Controles ocultos — toca la pantalla o pulsa Esc",
+    "stageLabel": "Superficie de prueba",
+    "patternsLabel": "Patrones de prueba",
+    "controlsLabel": "Controles",
+    "hideHud": "Ocultar controles",
+    "fullscreen": "Pantalla completa",
+    "exitFullscreen": "Salir de pantalla completa",
+    "fullscreenUnavailable": "Pantalla completa no disponible",
+    "prev": "Patrón anterior",
+    "next": "Siguiente patrón",
+    "optHoriz": "H",
+    "optVert": "V",
+    "optDark": "Oscuro",
+    "optLight": "Claro",
+    "modeWhite": "Blanco puro",
+    "tipWhite": "Uniformidad, tintes, polvo y zonas claras",
+    "modeBlack": "Negro puro",
+    "tipBlack": "Fugas de luz, IPS glow y píxeles brillantes",
+    "modeRed": "Rojo puro",
+    "tipRed": "Subpíxel rojo y puntos muertos",
+    "modeGreen": "Verde puro",
+    "tipGreen": "Subpíxel verde y píxeles muertos",
+    "modeBlue": "Azul puro",
+    "tipBlue": "Subpíxel azul y desgaste",
+    "modeGray": "Grises 256 pasos",
+    "tipGray": "Suavidad del degradado y banding",
+    "modeChecker": "Damero de contraste",
+    "tipChecker": "Contraste ANSI, nitidez y diafonía",
+    "modeGrid": "Cuadrícula geométrica",
+    "tipGrid": "Bordes, recorte y proporción",
+    "topicModes": "**8 patrones de hardware.** Blanco, negro, rojo, verde, azul, escala de grises de 256 pasos, damero y cuadrícula de 1px.",
+    "topicHud": "**Sin distracciones.** Desliza a izquierda o derecha para cambiar y toca el fondo para **ocultar o mostrar controles**.",
+    "topicInspect": "**Consejos.** Pon el brillo al máximo, revisa el negro en un lugar oscuro y usa el **damero de 1px** o la **cuadrícula** para nitidez y bordes.",
+    "topicPrivacy": "**Privado y sin conexión.** Todo funciona localmente sin subidas ni permisos invasivos.",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "Error inesperado. Recarga para continuar.",
+    "reloadApp": "Restablecer y recargar"
+  },
+  "pt": {
+    "name": "Português",
+    "appTitle": "Teste de tela",
+    "pastTitle": "Histórico de versões",
+    "pastCurrent": "Versão atual",
+    "pastHint": "Abra uma versão fixa em outra aba com configurações separadas ou baixe o arquivo HTML. A versão atual não muda.",
+    "openPast": "Abrir",
+    "savePast": "Baixar",
+    "pastAll": "Ver todas as versões",
+    "pastLoading": "Carregando…",
+    "pastEmpty": "Não há versões anteriores disponíveis.",
+    "pastUnavailable": "Confira a conexão e abra o histórico novamente.",
+    "language": "Idioma",
+    "auto": "Automático",
+    "help": "Ajuda",
+    "close": "Fechar",
+    "installApple": "No Safari, toque em Compartilhar → Adicionar à Tela de Início → Adicionar.",
+    "installAndroid": "No Chrome, abra o menu ⋮, escolha Instalar ou Adicionar à tela inicial e siga as instruções.",
+    "download": "Baixar HTML para uso offline",
+    "browserUpdates": "O navegador procura atualizações ao abrir a página.",
+    "updates": "Para atualizar o aplicativo instalado, toque em “Verificar e instalar atualizações”. A nova versão será usada na próxima abertura.",
+    "downloadHelp": "Salva a versão atual como HTML offline. O download não atualiza o aplicativo instalado. Baixe o arquivo novamente após atualizar.",
+    "fixedVersion": "O arquivo HTML não se atualiza sozinho, mesmo com internet. Baixe-o novamente para obter uma versão mais recente.",
+    "author": "TaiOne soa como Taiwan. Se você gostar destas pequenas ferramentas, espero que goste um pouquinho mais de Taiwan também.",
+    "otherApps": "Mais apps de TaiOne ↗",
+    "feedback": "Relatar problema / sugestão / ideia",
+    "checkUpdate": "Verificar e instalar atualizações",
+    "checking": "Verificando…",
+    "latest": "Você já tem a versão mais recente.",
+    "updated": "A nova versão será aplicada na próxima vez que abrir o app.",
+    "updateFailed": "Falha ao atualizar. Confira a conexão e tente novamente.",
+    "share": "Compartilhar ferramenta",
+    "copiedLink": "Link copiado",
+    "copyFailed": "Não foi possível copiar",
+    "prefsTitle": "Preferências",
+    "wakeLock": "Manter tela ligada",
+    "wakeLockHint": "Evita apagar a tela durante a inspeção, se suportado.",
+    "wakeLockActive": "Tela mantida ativa.",
+    "wakeLockUnsupported": "Não suportado neste navegador.",
+    "hudHint": "Deslize para trocar · Toque para ocultar",
+    "tapToRestore": "Controles ocultos — toque na tela ou pressione Esc",
+    "stageLabel": "Superfície de inspeção",
+    "patternsLabel": "Padrões de teste",
+    "controlsLabel": "Controles",
+    "hideHud": "Ocultar controles",
+    "fullscreen": "Tela cheia",
+    "exitFullscreen": "Sair da tela cheia",
+    "fullscreenUnavailable": "Tela cheia indisponível",
+    "prev": "Padrão anterior",
+    "next": "Próximo padrão",
+    "optHoriz": "H",
+    "optVert": "V",
+    "optDark": "Escuro",
+    "optLight": "Claro",
+    "modeWhite": "Branco puro",
+    "tipWhite": "Uniformidade, matiz, poeira e manchas",
+    "modeBlack": "Preto puro",
+    "tipBlack": "Vazamento de luz, glow e pixels acesos",
+    "modeRed": "Vermelho puro",
+    "tipRed": "Subpixel vermelho e pixels mortos",
+    "modeGreen": "Verde puro",
+    "tipGreen": "Subpixel verde e pixels mortos",
+    "modeBlue": "Azul puro",
+    "tipBlue": "Subpixel azul e desgaste",
+    "modeGray": "Escala cinza 256",
+    "tipGray": "Transições suaves e banding",
+    "modeChecker": "Xadrez de contraste",
+    "tipChecker": "Contraste ANSI, nitidez e diafonia",
+    "modeGrid": "Grade geométrica",
+    "tipGrid": "Alinhamento, bordas e proporção",
+    "topicModes": "**8 padrões de hardware.** Branco, preto, vermelho, verde, azul, cinza 256 níveis, xadrez e grade 1px.",
+    "topicHud": "**Tela limpa.** Deslize para trocar e toque na área vazia para **ocultar ou exibir controles**.",
+    "topicInspect": "**Dicas.** Use brilho máximo, confira o preto no escuro e teste nitidez e bordas com **xadrez 1px** e **grade**.",
+    "topicPrivacy": "**Offline e privado.** Roda totalmente no dispositivo, sem envio de dados.",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "Erro inesperado. Recarregue para continuar.",
+    "reloadApp": "Redefinir e recarregar"
+  },
+  "fr": {
+    "name": "Français",
+    "appTitle": "Test d’écran",
+    "pastTitle": "Historique des versions",
+    "pastCurrent": "Version actuelle",
+    "pastHint": "Ouvrez une version fixe dans un nouvel onglet avec ses propres réglages ou téléchargez le fichier HTML. La version actuelle reste inchangée.",
+    "openPast": "Ouvrir",
+    "savePast": "Télécharger",
+    "pastAll": "Voir toutes les versions",
+    "pastLoading": "Chargement…",
+    "pastEmpty": "Aucune version antérieure disponible.",
+    "pastUnavailable": "Vérifiez votre connexion et rouvrez l’historique.",
+    "language": "Langue",
+    "auto": "Automatique",
+    "help": "Aide",
+    "close": "Fermer",
+    "installApple": "Dans Safari, touchez Partager → Sur l’écran d’accueil → Ajouter.",
+    "installAndroid": "Dans Chrome, ouvrez le menu ⋮, choisissez Installer ou Ajouter à l’écran d’accueil, puis suivez les instructions.",
+    "download": "Télécharger le fichier HTML hors ligne",
+    "browserUpdates": "Le navigateur recherche les mises à jour à chaque ouverture.",
+    "updates": "Pour mettre à jour l’application installée, choisissez « Rechercher et installer les mises à jour ». La mise à jour prendra effet à la prochaine ouverture.",
+    "downloadHelp": "Enregistre la version actuelle en HTML hors ligne sans mettre à jour l’application installée. Téléchargez à nouveau le fichier après la mise à jour.",
+    "fixedVersion": "Le fichier HTML ne se met jamais à jour automatiquement, même en ligne. Téléchargez-le à nouveau pour obtenir une version plus récente.",
+    "author": "TaiOne se prononce presque comme Taïwan. Si ces petits outils vous plaisent, j’espère qu’ils vous feront aimer Taïwan un peu plus.",
+    "otherApps": "Autres apps de TaiOne ↗",
+    "feedback": "Signaler un bug / suggestion / idée",
+    "checkUpdate": "Rechercher et installer les mises à jour",
+    "checking": "Vérification…",
+    "latest": "La version est à jour.",
+    "updated": "La mise à jour s’appliquera à la prochaine ouverture.",
+    "updateFailed": "Échec de la mise à jour. Vérifiez la connexion et réessayez.",
+    "share": "Partager l’outil",
+    "copiedLink": "Lien copié",
+    "copyFailed": "Copie impossible",
+    "prefsTitle": "Préférences",
+    "wakeLock": "Garder l’écran allumé",
+    "wakeLockHint": "Empêche la mise en veille pendant le test si pris en charge.",
+    "wakeLockActive": "Écran maintenu allumé.",
+    "wakeLockUnsupported": "Non pris en charge par ce navigateur.",
+    "hudHint": "Glisser pour changer · Toucher pour masquer",
+    "tapToRestore": "Contrôles masqués — touchez l’écran ou Échap",
+    "stageLabel": "Surface de test d’écran",
+    "patternsLabel": "Mires de test",
+    "controlsLabel": "Contrôles",
+    "hideHud": "Masquer les contrôles",
+    "fullscreen": "Plein écran",
+    "exitFullscreen": "Quitter le plein écran",
+    "fullscreenUnavailable": "Plein écran indisponible",
+    "prev": "Mire précédente",
+    "next": "Mire suivante",
+    "optHoriz": "H",
+    "optVert": "V",
+    "optDark": "Sombre",
+    "optLight": "Clair",
+    "modeWhite": "Blanc pur",
+    "tipWhite": "Uniformité, teinte, poussière et halos",
+    "modeBlack": "Noir pur",
+    "tipBlack": "Fuites lumineuses et pixels bloqués",
+    "modeRed": "Rouge pur",
+    "tipRed": "Sous-pixel rouge et pixels morts",
+    "modeGreen": "Vert pur",
+    "tipGreen": "Sous-pixel vert et pixels morts",
+    "modeBlue": "Bleu pur",
+    "tipBlue": "Sous-pixel bleu et usure",
+    "modeGray": "Gris 256 niveaux",
+    "tipGray": "Fluidité du dégradé et banding",
+    "modeChecker": "Damier contraste",
+    "tipChecker": "Contraste ANSI, netteté et diaphonie",
+    "modeGrid": "Grille géométrique",
+    "tipGrid": "Alignement, bords et proportions",
+    "topicModes": "**8 mires matérielles.** Blanc, noir, rouge, vert, bleu, gris 256 niveaux, damier et grille 1px.",
+    "topicHud": "**Affichage épuré.** Glissez gauche/droite pour changer et touchez le fond pour **masquer ou afficher les contrôles**.",
+    "topicInspect": "**Conseils.** Réglez la luminosité au maximum, testez le noir dans le noir, et vérifiez la netteté avec le **damier 1px** et la **grille**.",
+    "topicPrivacy": "**Hors ligne et privé.** Tout tourne en local sans aucun envoi de données.",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "Erreur inattendue. Rechargez la page.",
+    "reloadApp": "Réinitialiser et recharger"
+  },
+  "de": {
+    "name": "Deutsch",
+    "appTitle": "Bildschirmtest",
+    "pastTitle": "Versionsverlauf",
+    "pastCurrent": "Aktuelle Version",
+    "pastHint": "Öffne eine feste Version mit eigenen Einstellungen in einem neuen Tab oder lade die HTML-Datei herunter. Die aktuelle Version bleibt unverändert.",
+    "openPast": "Öffnen",
+    "savePast": "Herunterladen",
+    "pastAll": "Alle Versionen anzeigen",
+    "pastLoading": "Wird geladen…",
+    "pastEmpty": "Keine älteren Versionen verfügbar.",
+    "pastUnavailable": "Prüfe die Internetverbindung und öffne den Versionsverlauf erneut.",
+    "language": "Sprache",
+    "auto": "Automatisch",
+    "help": "Hilfe",
+    "close": "Schließen",
+    "installApple": "In Safari auf Teilen → Zum Home-Bildschirm → Hinzufügen tippen.",
+    "installAndroid": "Öffne in Chrome das Menü ⋮, wähle „Installieren“ oder „Zum Startbildschirm hinzufügen“ und folge den Anweisungen.",
+    "download": "HTML für die Offline-Nutzung laden",
+    "browserUpdates": "Der Browser sucht bei jedem Öffnen nach Updates.",
+    "updates": "Zum Aktualisieren der installierten App „Updates suchen und installieren“ wählen. Die neue Version wird beim nächsten Öffnen aktiv.",
+    "downloadHelp": "Speichert die aktuelle Version als Offline-HTML. Die installierte App bleibt unverändert. Nach einem Update die Datei erneut herunterladen.",
+    "fixedVersion": "Die HTML-Datei wird auch mit Internetverbindung nicht automatisch aktualisiert. Lade sie für eine neuere Version erneut herunter.",
+    "author": "TaiOne klingt wie Taiwan. Wenn dir diese kleinen Helfer gefallen, hoffe ich, dass dir auch Taiwan ein wenig mehr ans Herz wächst.",
+    "otherApps": "Weitere Apps von TaiOne ↗",
+    "feedback": "Problem melden / Vorschlag / Wunsch",
+    "checkUpdate": "Updates suchen und installieren",
+    "checking": "Suche läuft…",
+    "latest": "Die Version ist aktuell.",
+    "updated": "Das Update wird beim nächsten Öffnen wirksam.",
+    "updateFailed": "Update fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.",
+    "share": "Tool teilen",
+    "copiedLink": "Link kopiert",
+    "copyFailed": "Kopieren fehlgeschlagen",
+    "prefsTitle": "Einstellungen",
+    "wakeLock": "Bildschirm wach halten",
+    "wakeLockHint": "Verhindert Abdunkeln während der Prüfung (falls unterstützt).",
+    "wakeLockActive": "Bildschirmsperre ausgesetzt.",
+    "wakeLockUnsupported": "Vom Browser nicht unterstützt.",
+    "hudHint": "Wischen zum Wechseln · Tippen zum Ausblenden",
+    "tapToRestore": "Steuerung ausgeblendet — tippen oder Esc",
+    "stageLabel": "Bildschirmprüffläche",
+    "patternsLabel": "Testbilder",
+    "controlsLabel": "Steuerung",
+    "hideHud": "Steuerung ausblenden",
+    "fullscreen": "Vollbild",
+    "exitFullscreen": "Vollbild beenden",
+    "fullscreenUnavailable": "Vollbild nicht verfügbar",
+    "prev": "Vorheriges Testbild",
+    "next": "Nächstes Testbild",
+    "optHoriz": "H",
+    "optVert": "V",
+    "optDark": "Dunkel",
+    "optLight": "Hell",
+    "modeWhite": "Reinweiß",
+    "tipWhite": "Ausleuchtung, Farbstich, Staub",
+    "modeBlack": "Reinschwarz",
+    "tipBlack": "Backlight-Bleeding, IPS-Glow, helle Pixel",
+    "modeRed": "Reinrot",
+    "tipRed": "Rotes Subpixel & Pixelfehler",
+    "modeGreen": "Reingrün",
+    "tipGreen": "Grünes Subpixel & tote Pixel",
+    "modeBlue": "Reinblau",
+    "tipBlue": "Blaues Subpixel & Einbrennen",
+    "modeGray": "256-Stufen-Grau",
+    "tipGray": "Verlaufsschärfe & Banding",
+    "modeChecker": "Schachbrett-Kontrast",
+    "tipChecker": "ANSI-Kontrast, Schärfe & Übersprechen",
+    "modeGrid": "Geometrieraster",
+    "tipGrid": "Randbeschnitt, Seitenverhältnis",
+    "topicModes": "**8 Hardware-Testbilder.** Reinweiß, Reinschwarz, Rot, Grün, Blau, 256-Stufen-Grau, Schachbrett und 1px-Geometrieraster.",
+    "topicHud": "**Ablenkungsfrei.** Links/rechts wischen zum Wechseln; Fläche antippen, um die **Steuerung aus- oder einzublenden**.",
+    "topicInspect": "**Prüftipps.** Helligkeit auf Maximum stellen, Schwarz im Dunkeln prüfen, Schärfe und Ränder mit **1px-Schachbrett** und **Raster** testen.",
+    "topicPrivacy": "**Offline & privat.** Läuft vollständig lokal ohne Uploads oder Berechtigungen.",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "Unerwarteter Fehler. Bitte neu laden.",
+    "reloadApp": "Zurücksetzen & neu laden"
+  },
+  "it": {
+    "name": "Italiano",
+    "appTitle": "Test schermo",
+    "pastTitle": "Cronologia versioni",
+    "pastCurrent": "Versione attuale",
+    "pastHint": "Apri una versione fissa in una nuova scheda con impostazioni separate o scarica il file HTML. La versione attuale non cambia.",
+    "openPast": "Apri",
+    "savePast": "Scarica",
+    "pastAll": "Mostra tutte le versioni",
+    "pastLoading": "Caricamento…",
+    "pastEmpty": "Nessuna versione precedente disponibile.",
+    "pastUnavailable": "Controlla la connessione e riapri la cronologia.",
+    "language": "Lingua",
+    "auto": "Automatica",
+    "help": "Guida",
+    "close": "Chiudi",
+    "installApple": "In Safari tocca Condividi → Aggiungi alla schermata Home → Aggiungi.",
+    "installAndroid": "In Chrome, apri il menu ⋮, scegli Installa o Aggiungi a schermata Home e segui le istruzioni.",
+    "download": "Scarica HTML per l’uso offline",
+    "browserUpdates": "Il browser cerca aggiornamenti a ogni apertura.",
+    "updates": "Per aggiornare l’app installata, seleziona «Cerca e installa aggiornamenti». La nuova versione sarà attiva alla prossima apertura.",
+    "downloadHelp": "Salva la versione attuale come HTML offline senza aggiornare l’app installata. Scarica di nuovo il file dopo l’aggiornamento.",
+    "fixedVersion": "Il file HTML non si aggiorna da solo, nemmeno online. Scaricalo di nuovo per ottenere una versione più recente.",
+    "author": "TaiOne suona come Taiwan. Se questi piccoli strumenti ti piacciono, spero che ti facciano amare un po’ di più anche Taiwan.",
+    "otherApps": "Altre app di TaiOne ↗",
+    "feedback": "Segnala problema / suggerimento / idea",
+    "checkUpdate": "Cerca e installa aggiornamenti",
+    "checking": "Verifica in corso…",
+    "latest": "Hai già la versione più recente.",
+    "updated": "L’aggiornamento sarà applicato alla prossima apertura.",
+    "updateFailed": "Aggiornamento non riuscito. Verifica la connessione e riprova.",
+    "share": "Condividi strumento",
+    "copiedLink": "Link copiato",
+    "copyFailed": "Impossibile copiare",
+    "prefsTitle": "Preferenze",
+    "wakeLock": "Tieni schermo acceso",
+    "wakeLockHint": "Evita lo spegnimento durante il test se supportato.",
+    "wakeLockActive": "Schermo mantenuto attivo.",
+    "wakeLockUnsupported": "Non supportato da questo browser.",
+    "hudHint": "Scorri per cambiare · Tocca per nascondere",
+    "tapToRestore": "Controlli nascosti — tocca lo schermo o Esc",
+    "stageLabel": "Area test schermo",
+    "patternsLabel": "Pattern di test",
+    "controlsLabel": "Controlli",
+    "hideHud": "Nascondi controlli",
+    "fullscreen": "Schermo intero",
+    "exitFullscreen": "Esci da schermo intero",
+    "fullscreenUnavailable": "Schermo intero non disponibile",
+    "prev": "Pattern precedente",
+    "next": "Pattern successivo",
+    "optHoriz": "O",
+    "optVert": "V",
+    "optDark": "Scuro",
+    "optLight": "Chiaro",
+    "modeWhite": "Bianco puro",
+    "tipWhite": "Uniformità, dominanti, polvere",
+    "modeBlack": "Nero puro",
+    "tipBlack": "Backlight bleed e pixel luminosi",
+    "modeRed": "Rosso puro",
+    "tipRed": "Subpixel rosso e pixel difettosi",
+    "modeGreen": "Verde puro",
+    "tipGreen": "Subpixel verde e pixel morti",
+    "modeBlue": "Blu puro",
+    "tipBlue": "Subpixel blu e usura",
+    "modeGray": "Scala grigi 256",
+    "tipGray": "Sfumature e banding",
+    "modeChecker": "Scacchiera contrasto",
+    "tipChecker": "Contrasto ANSI, nitidezza e crosstalk",
+    "modeGrid": "Griglia geometrica",
+    "tipGrid": "Bordi, ritaglio e proporzioni",
+    "topicModes": "**8 pattern hardware.** Bianco, nero, rosso, verde, blu, grigi a 256 livelli, scacchiera e griglia 1px.",
+    "topicHud": "**Zero distrazioni.** Scorri per cambiare e tocca lo sfondo per **nascondere o mostrare i controlli**.",
+    "topicInspect": "**Consigli.** Imposta la luminosità al massimo, controlla il nero al buio e usa **scacchiera 1px** e **griglia** per bordi e nitidezza.",
+    "topicPrivacy": "**Offline e privato.** Funziona interamente in locale senza caricamenti.",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "Errore imprevisto. Ricarica la pagina.",
+    "reloadApp": "Ripristina e ricarica"
+  },
+  "ru": {
+    "name": "Русский",
+    "appTitle": "Проверка экрана",
+    "pastTitle": "История версий",
+    "pastCurrent": "Текущая версия",
+    "pastHint": "Откройте версию без автообновлений в новой вкладке с отдельными настройками или скачайте HTML-файл. Текущая версия не изменится.",
+    "openPast": "Открыть",
+    "savePast": "Скачать",
+    "pastAll": "Все версии",
+    "pastLoading": "Загрузка…",
+    "pastEmpty": "Нет доступных предыдущих версий.",
+    "pastUnavailable": "Проверьте подключение и снова откройте историю версий.",
+    "language": "Язык",
+    "auto": "Автоматически",
+    "help": "Справка",
+    "close": "Закрыть",
+    "installApple": "В Safari нажмите «Поделиться» → «На экран Домой» → «Добавить».",
+    "installAndroid": "В Chrome откройте меню ⋮, выберите «Установить» или «Добавить на главный экран» и следуйте инструкциям.",
+    "download": "Скачать HTML для работы офлайн",
+    "browserUpdates": "При каждом открытии браузер проверяет обновления.",
+    "updates": "Чтобы обновить установленное приложение, нажмите «Проверить и установить обновления». Новая версия откроется при следующем запуске.",
+    "downloadHelp": "Сохраните текущую версию в автономный HTML-файл. Скачивание не обновляет установленное приложение. После обновления скачайте файл снова.",
+    "fixedVersion": "HTML-файл не обновляется автоматически даже при подключении к интернету. Чтобы получить новую версию, скачайте файл ещё раз.",
+    "author": "TaiOne созвучно слову «Тайвань». Надеюсь, если вам понравятся эти маленькие инструменты, Тайвань тоже станет вам чуточку ближе.",
+    "otherApps": "Другие приложения TaiOne ↗",
+    "feedback": "Сообщить о проблеме / идея / пожелание",
+    "checkUpdate": "Проверить и установить обновления",
+    "checking": "Проверка…",
+    "latest": "У вас последняя версия.",
+    "updated": "Новая версия будет доступна при следующем запуске.",
+    "updateFailed": "Не удалось обновить. Проверьте подключение и повторите попытку.",
+    "share": "Поделиться",
+    "copiedLink": "Ссылка скопирована",
+    "copyFailed": "Не удалось скопировать",
+    "prefsTitle": "Настройки",
+    "wakeLock": "Не гасить экран",
+    "wakeLockHint": "Предотвращает сон экрана при проверке (если поддерживается).",
+    "wakeLockActive": "Экран остаётся включённым.",
+    "wakeLockUnsupported": "Не поддерживается этим браузером.",
+    "hudHint": "Свайп — смена · Тап — скрыть панель",
+    "tapToRestore": "Панель скрыта — нажмите на экран или Esc",
+    "stageLabel": "Область проверки экрана",
+    "patternsLabel": "Тестовые паттерны",
+    "controlsLabel": "Управление",
+    "hideHud": "Скрыть панель",
+    "fullscreen": "Полный экран",
+    "exitFullscreen": "Выйти из полноэкранного режима",
+    "fullscreenUnavailable": "Полноэкранный режим недоступен",
+    "prev": "Предыдущий паттерн",
+    "next": "Следующий паттерн",
+    "optHoriz": "Гориз.",
+    "optVert": "Верт.",
+    "optDark": "Тёмн.",
+    "optLight": "Светл.",
+    "modeWhite": "Чистый белый",
+    "tipWhite": "Равномерность, оттенок и пыль",
+    "modeBlack": "Чистый чёрный",
+    "tipBlack": "Засветы и яркие битые пиксели",
+    "modeRed": "Чистый красный",
+    "tipRed": "Красный субпиксель и битые точки",
+    "modeGreen": "Чистый зелёный",
+    "tipGreen": "Зелёный субпиксель и мёртвые пиксели",
+    "modeBlue": "Чистый синий",
+    "tipBlue": "Синий субпиксель и выгорание",
+    "modeGray": "256 градаций серого",
+    "tipGray": "Плавность градиента и бандинг",
+    "modeChecker": "Шахматный контраст",
+    "tipChecker": "ANSI контраст, чёткость и наводки",
+    "modeGrid": "Геометрическая сетка",
+    "tipGrid": "Обрезка краёв и пропорции",
+    "topicModes": "**8 аппаратных паттернов.** Белый, чёрный, красный, зелёный, синий, 256 градаций серого, шахматка и сетка 1px.",
+    "topicHud": "**Без помех.** Свайпайте влево/вправо для смены и нажимайте на экран, чтобы **скрыть или показать панель**.",
+    "topicInspect": "**Советы.** Включите максимальную яркость, проверяйте засветы на чёрном в темноте и используйте **шахматку 1px** и **сетку**.",
+    "topicPrivacy": "**Офлайн и приватно.** Всё работает локально, без отправки данных.",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "Произошла ошибка. Перезагрузите страницу.",
+    "reloadApp": "Сбросить и перезагрузить"
+  },
+  "tr": {
+    "name": "Türkçe",
+    "appTitle": "Ekran Testi",
+    "pastTitle": "Sürüm geçmişi",
+    "pastCurrent": "Geçerli sürüm",
+    "pastHint": "Ayarları ayrı tutulan sabit bir sürümü yeni sekmede açın veya HTML dosyasını indirin. Geçerli sürüm değişmez.",
+    "openPast": "Aç",
+    "savePast": "İndir",
+    "pastAll": "Tüm sürümleri göster",
+    "pastLoading": "Yükleniyor…",
+    "pastEmpty": "Önceki sürüm yok.",
+    "pastUnavailable": "Bağlantıyı kontrol edip sürüm geçmişini yeniden açın.",
+    "language": "Dil",
+    "auto": "Otomatik",
+    "help": "Yardım",
+    "close": "Kapat",
+    "installApple": "Safari’de Paylaş → Ana Ekrana Ekle → Ekle seçeneklerine dokunun.",
+    "installAndroid": "Chrome’da ⋮ menüsünü açın, Yükle veya Ana ekrana ekle seçeneğine dokunun ve talimatları izleyin.",
+    "download": "Çevrimdışı HTML dosyasını indir",
+    "browserUpdates": "Tarayıcı her açılışta güncellemeleri denetler.",
+    "updates": "Yüklü uygulamayı güncellemek için “Güncellemeleri denetle ve yükle” seçeneğine dokunun. Yeni sürüm bir sonraki açılışta etkinleşir.",
+    "downloadHelp": "Geçerli sürümü çevrimdışı HTML olarak kaydeder. Yüklü uygulama güncellenmez. Güncellemeden sonra dosyayı yeniden indirin.",
+    "fixedVersion": "HTML dosyası internete bağlıyken bile otomatik olarak güncellenmez. Yeni sürüm için dosyayı yeniden indirin.",
+    "author": "TaiOne, Tayvan gibi okunuyor. Umarım bu küçük araçları beğenir ve Tayvan’ı da biraz daha seversiniz.",
+    "otherApps": "TaiOne’ın diğer uygulamaları ↗",
+    "feedback": "Sorun bildir / öneri / yeni uygulama isteği",
+    "checkUpdate": "Güncellemeleri denetle ve yükle",
+    "checking": "Kontrol ediliyor…",
+    "latest": "Sürüm güncel.",
+    "updated": "Güncelleme bir sonraki açılışta uygulanacak.",
+    "updateFailed": "Güncelleme başarısız. Bağlantıyı kontrol edip tekrar deneyin.",
+    "share": "Aracı paylaş",
+    "copiedLink": "Bağlantı kopyalandı",
+    "copyFailed": "Kopyalanamadı",
+    "prefsTitle": "Tercihler",
+    "wakeLock": "Ekranı açık tut",
+    "wakeLockHint": "Destekleniyorsa test sırasında ekranın kapanmasını önler.",
+    "wakeLockActive": "Ekran açık tutma etkin.",
+    "wakeLockUnsupported": "Bu tarayıcıda desteklenmiyor.",
+    "hudHint": "Kaydırarak geç · Dokunarak gizle",
+    "tapToRestore": "Kontroller gizli — ekrana dokunun veya Esc",
+    "stageLabel": "Ekran test yüzeyi",
+    "patternsLabel": "Test desenleri",
+    "controlsLabel": "Kontroller",
+    "hideHud": "Kontrolleri gizle",
+    "fullscreen": "Tam ekran",
+    "exitFullscreen": "Tam ekrandan çık",
+    "fullscreenUnavailable": "Tam ekran kullanılamıyor",
+    "prev": "Önceki desen",
+    "next": "Sonraki desen",
+    "optHoriz": "Yatay",
+    "optVert": "Dikey",
+    "optDark": "Koyu",
+    "optLight": "Açık",
+    "modeWhite": "Saf Beyaz",
+    "tipWhite": "Homojenlik, renk tonu ve toz",
+    "modeBlack": "Saf Siyah",
+    "tipBlack": "Işık sızması ve parlak piksel",
+    "modeRed": "Saf Kırmızı",
+    "tipRed": "Kırmızı alt piksel ve ölü piksel",
+    "modeGreen": "Saf Yeşil",
+    "tipGreen": "Yeşil alt piksel ve ölü piksel",
+    "modeBlue": "Saf Mavi",
+    "tipBlue": "Mavi alt piksel ve yıpranma",
+    "modeGray": "256 Gri Ton",
+    "tipGray": "Geçiş yumuşaklığı ve bantlaşma",
+    "modeChecker": "Dama Kontrastı",
+    "tipChecker": "ANSI kontrast, keskinlik ve girişim",
+    "modeGrid": "Geometri Izgarası",
+    "tipGrid": "Kenar kırpma ve oran kontrolü",
+    "topicModes": "**8 donanım deseni.** Beyaz, siyah, kırmızı, yeşil, mavi, 256 gri ton, dama ve 1px geometri ızgarası.",
+    "topicHud": "**Kesintisiz görünüm.** Sağa/sola kaydırarak geçin; **kontrolleri gizlemek/göstermek** için ekrana dokunun.",
+    "topicInspect": "**İpuçları.** Parlaklığı en üste alın, siyah testi karanlıkta yapın, **1px dama** ve **ızgara** ile kenarları kontrol edin.",
+    "topicPrivacy": "**Çevrimdışı ve gizli.** Tüm işlemler cihazda yapılır, veri gönderilmez.",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "Beklenmeyen hata. Devam etmek için yenileyin.",
+    "reloadApp": "Sıfırla ve yenile"
+  },
+  "ar": {
+    "name": "العربية",
+    "appTitle": "فحص الشاشة",
+    "pastTitle": "سجل الإصدارات",
+    "pastCurrent": "الإصدار الحالي",
+    "pastHint": "افتح إصدارًا ثابتًا بإعدادات مستقلة في علامة تبويب جديدة أو نزّل ملف HTML. لن يتغير الإصدار الحالي.",
+    "openPast": "فتح",
+    "savePast": "تنزيل",
+    "pastAll": "عرض كل الإصدارات",
+    "pastLoading": "جارٍ التحميل…",
+    "pastEmpty": "لا توجد إصدارات سابقة متاحة.",
+    "pastUnavailable": "تحقق من الاتصال بالإنترنت وافتح سجل الإصدارات مجددًا.",
+    "language": "اللغة",
+    "auto": "تلقائي",
+    "help": "المساعدة",
+    "close": "إغلاق",
+    "installApple": "في Safari اختر مشاركة ← إضافة إلى الشاشة الرئيسية ← إضافة.",
+    "installAndroid": "في Chrome، افتح قائمة ⋮ واختر «تثبيت» أو «إضافة إلى الشاشة الرئيسية»، ثم اتبع التعليمات.",
+    "download": "تنزيل ملف HTML للعمل دون اتصال",
+    "browserUpdates": "يتحقق المتصفح من التحديثات عند كل فتح.",
+    "updates": "لتحديث التطبيق المثبّت، اختر «التحقق من التحديثات وتثبيتها». يسري التحديث عند فتح التطبيق مجددًا.",
+    "downloadHelp": "احفظ الإصدار الحالي كملف HTML للاستخدام دون اتصال. لا يؤدي التنزيل إلى تحديث التطبيق المثبّت. نزّل الملف مجددًا بعد التحديث.",
+    "fixedVersion": "لا يتحدّث ملف HTML تلقائيًا حتى عند الاتصال بالإنترنت. نزّله مرة أخرى للحصول على إصدار أحدث.",
+    "author": "يُشبه نطق TaiOne اسم تايوان. إذا أعجبتك هذه الأدوات الصغيرة، فأتمنى أن تحبّ تايوان أكثر قليلًا أيضًا.",
+    "otherApps": "تطبيقات أخرى من TaiOne ↗",
+    "feedback": "الإبلاغ عن مشكلة / اقتراح / أمنية",
+    "checkUpdate": "التحقق من التحديثات وتثبيتها",
+    "checking": "جارٍ التحقّق…",
+    "latest": "لديك أحدث إصدار.",
+    "updated": "سيُطبَّق التحديث عند فتح التطبيق في المرة القادمة.",
+    "updateFailed": "تعذّر التحديث. تحقّق من الاتصال وحاول مجددًا.",
+    "share": "مشاركة الأداة",
+    "copiedLink": "تم نسخ الرابط",
+    "copyFailed": "تعذر النسخ",
+    "prefsTitle": "التفضيلات",
+    "wakeLock": "إبقاء الشاشة مضاءة",
+    "wakeLockHint": "يمنع إطفاء الشاشة أثناء الفحص عند الدعم.",
+    "wakeLockActive": "منع السكون مفعل.",
+    "wakeLockUnsupported": "غير مدعوم في هذا المتصفح.",
+    "hudHint": "اسحب للتبديل · المس لإخفاء الشريط",
+    "tapToRestore": "تم إخفاء التحكم — المس الشاشة أو Esc",
+    "stageLabel": "مساحة فحص الشاشة",
+    "patternsLabel": "أنماط الفحص",
+    "controlsLabel": "عناصر التحكم",
+    "hideHud": "إخفاء التحكم",
+    "fullscreen": "ملء الشاشة",
+    "exitFullscreen": "إنهاء ملء الشاشة",
+    "fullscreenUnavailable": "ملء الشاشة غير متاح",
+    "prev": "النمط السابق",
+    "next": "النمط التالي",
+    "optHoriz": "أفقي",
+    "optVert": "عمودي",
+    "optDark": "داكن",
+    "optLight": "فاتح",
+    "modeWhite": "أبيض نقي",
+    "tipWhite": "تجانس الإضاءة وانحراف اللون والغبار",
+    "modeBlack": "أسود نقي",
+    "tipBlack": "تسرب الإضاءة والبكسلات المضيئة",
+    "modeRed": "أحمر نقي",
+    "tipRed": "البكسل الفرعي الأحمر والنقاط الميتة",
+    "modeGreen": "أخضر نقي",
+    "tipGreen": "البكسل الفرعي الأخضر والنقاط الميتة",
+    "modeBlue": "أزرق نقي",
+    "tipBlue": "البكسل الفرعي الأزرق والتآكل",
+    "modeGray": "تدرج رمادي 256",
+    "tipGray": "سلاسة التدرج والتقطع اللوني",
+    "modeChecker": "رقعة تباين",
+    "tipChecker": "تباين ANSI والحدة والتداخل",
+    "modeGrid": "شبكة هندسية",
+    "tipGrid": "محاذاة الحواف والقص والنسبة",
+    "topicModes": "**8 أنماط فحص.** أبيض، أسود، أحمر، أخضر، أزرق، رمادي 256 درجة، رقعة تباين، وشبكة 1px.",
+    "topicHud": "**دون تشويش.** اسحب للتبديل والمس الخلفية **لإخفاء أو إظهار عناصر التحكم**.",
+    "topicInspect": "**نصائح الفحص.** ارفع السطوع للحد الأقصى، افحص الأسود في مكان مظلم، واستخدم **الرقعة 1px** و**الشبكة** للحواف.",
+    "topicPrivacy": "**دون اتصال وبخصوصية.** يعمل بالكامل على جهازك دون رفع أي بيانات.",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "حدث خطأ غير متوقع. أعد التحميل للمتابعة.",
+    "reloadApp": "إعادة الضبط والتحميل"
+  },
+  "hi": {
+    "name": "हिन्दी",
+    "appTitle": "स्क्रीन जाँच",
+    "pastTitle": "संस्करण इतिहास",
+    "pastCurrent": "मौजूदा संस्करण",
+    "pastHint": "अलग सेटिंग वाला पुराना संस्करण नए टैब में खोलें या HTML फ़ाइल डाउनलोड करें। यह अपने आप अपडेट नहीं होगा और मौजूदा संस्करण नहीं बदलेगा।",
+    "openPast": "खोलें",
+    "savePast": "डाउनलोड करें",
+    "pastAll": "सभी संस्करण दिखाएँ",
+    "pastLoading": "लोड हो रहा है…",
+    "pastEmpty": "कोई पुराना संस्करण उपलब्ध नहीं है।",
+    "pastUnavailable": "इंटरनेट कनेक्शन जाँचें और इतिहास फिर से खोलें।",
+    "language": "भाषा",
+    "auto": "स्वचालित",
+    "help": "सहायता",
+    "close": "बंद करें",
+    "installApple": "Safari में शेयर करें → होम स्क्रीन पर जोड़ें → जोड़ें पर टैप करें।",
+    "installAndroid": "Chrome में ⋮ मेन्यू खोलें, इंस्टॉल करें या होम स्क्रीन पर जोड़ें चुनें और निर्देशों का पालन करें।",
+    "download": "ऑफ़लाइन इस्तेमाल के लिए HTML डाउनलोड करें",
+    "browserUpdates": "ब्राउज़र हर बार खोलने पर अपडेट जाँचता है।",
+    "updates": "इंस्टॉल किए गए ऐप को अपडेट करने के लिए “अपडेट देखें और इंस्टॉल करें” चुनें। अगली बार खोलने पर नया संस्करण चलेगा।",
+    "downloadHelp": "मौजूदा संस्करण को ऑफ़लाइन HTML फ़ाइल में सहेजें। डाउनलोड से इंस्टॉल किया गया ऐप अपडेट नहीं होगा। अपडेट के बाद फ़ाइल फिर डाउनलोड करें।",
+    "fixedVersion": "इंटरनेट से जुड़े होने पर भी HTML फ़ाइल अपने आप अपडेट नहीं होती। नए संस्करण के लिए इसे दोबारा डाउनलोड करें।",
+    "author": "TaiOne सुनने में ताइवान जैसा लगता है। उम्मीद है कि अगर आपको ये छोटे-छोटे टूल पसंद आएँ, तो ताइवान भी थोड़ा और प्यारा लगेगा।",
+    "otherApps": "TaiOne के अन्य ऐप ↗",
+    "feedback": "समस्या रिपोर्ट / सुझाव / नए ऐप का अनुरोध",
+    "checkUpdate": "अपडेट देखें और इंस्टॉल करें",
+    "checking": "जाँच जारी है…",
+    "latest": "आपके पास नवीनतम संस्करण है।",
+    "updated": "अगली बार ऐप खोलने पर नया संस्करण लागू होगा।",
+    "updateFailed": "अपडेट नहीं हुआ। कनेक्शन जाँचकर फिर प्रयास करें।",
+    "share": "इस टूल को साझा करें",
+    "copiedLink": "लिंक कॉपी किया गया",
+    "copyFailed": "कॉपी नहीं हो सका",
+    "prefsTitle": "प्राथमिकताएँ",
+    "wakeLock": "स्क्रीन चालू रखें",
+    "wakeLockHint": "समर्थित ब्राउज़र में जाँच के दौरान स्क्रीन बंद होने से रोकता है।",
+    "wakeLockActive": "स्क्रीन वेक लॉक सक्रिय है।",
+    "wakeLockUnsupported": "इस ब्राउज़र में समर्थित नहीं है।",
+    "hudHint": "बदलने के लिए स्वाइप · छिपाने के लिए टैप",
+    "tapToRestore": "कंट्रोल छिपे हैं — टैप करें या Esc दबाएँ",
+    "stageLabel": "स्क्रीन जाँच सतह",
+    "patternsLabel": "जाँच पैटर्न",
+    "controlsLabel": "नियंत्रण",
+    "hideHud": "कंट्रोल छिपाएँ",
+    "fullscreen": "फ़ुलस्क्रीन",
+    "exitFullscreen": "फ़ुलस्क्रीन से बाहर निकलें",
+    "fullscreenUnavailable": "फ़ुलस्क्रीन उपलब्ध नहीं है",
+    "prev": "पिछला पैटर्न",
+    "next": "अगला पैटर्न",
+    "optHoriz": "क्षैतिज",
+    "optVert": "लंबवत",
+    "optDark": "गहरा",
+    "optLight": "हल्का",
+    "modeWhite": "शुद्ध सफ़ेद",
+    "tipWhite": "समानता, रंग टिंट व धूल",
+    "modeBlack": "शुद्ध काला",
+    "tipBlack": "बैकलाइट ब्लीड व चमकते पिक्सेल",
+    "modeRed": "शुद्ध लाल",
+    "tipRed": "लाल सबपिक्सेल व डेड पिक्सेल",
+    "modeGreen": "शुद्ध हरा",
+    "tipGreen": "हरा सबपिक्सेल व डेड पिक्सेल",
+    "modeBlue": "शुद्ध नीला",
+    "tipBlue": "नीला सबपिक्सेल व घिसाव",
+    "modeGray": "256-चरण ग्रेस्केल",
+    "tipGray": "ग्रेडिएंट की कोमलता व बैंडिंग",
+    "modeChecker": "चेकरबोर्ड कंट्रास्ट",
+    "tipChecker": "ANSI कंट्रास्ट व तीक्ष्णता",
+    "modeGrid": "ज्यामितीय ग्रिड",
+    "tipGrid": "किनारों का संरेखण व अनुपात",
+    "topicModes": "**8 हार्डवेयर पैटर्न।** सफ़ेद, काला, लाल, हरा, नीला, 256-चरण ग्रेस्केल, चेकरबोर्ड और 1px ग्रिड।",
+    "topicHud": "**बिना बाधा के देखें।** बदलने के लिए स्वाइप करें और **कंट्रोल छिपाने/दिखाने** के लिए टैप करें।",
+    "topicInspect": "**सुझाव।** ब्राइटनेस अधिकतम करें, अँधेरे में ब्लैकलीक जाँचें और किनारों के लिए **1px चेकरबोर्ड** व **ग्रिड** देखें।",
+    "topicPrivacy": "**ऑफ़लाइन व निजी।** सब कुछ स्थानीय चलता है, कोई डेटा अपलोड नहीं होता।",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "अनपेक्षित त्रुटि हुई। फिर से लोड करें।",
+    "reloadApp": "रीसेट व पुनः लोड"
+  },
+  "bn": {
+    "name": "বাংলা",
+    "appTitle": "স্ক্রিন পরীক্ষা",
+    "pastTitle": "সংস্করণের ইতিহাস",
+    "pastCurrent": "বর্তমান সংস্করণ",
+    "pastHint": "আলাদা সেটিংসসহ পুরোনো সংস্করণ নতুন ট্যাবে খুলুন বা HTML ফাইল ডাউনলোড করুন। এটি নিজে থেকে আপডেট হবে না এবং বর্তমান সংস্করণ বদলাবে না।",
+    "openPast": "খুলুন",
+    "savePast": "ডাউনলোড",
+    "pastAll": "সব সংস্করণ দেখুন",
+    "pastLoading": "লোড হচ্ছে…",
+    "pastEmpty": "কোনো পুরোনো সংস্করণ নেই।",
+    "pastUnavailable": "ইন্টারনেট সংযোগ দেখে আবার ইতিহাস খুলুন।",
+    "language": "ভাষা",
+    "auto": "স্বয়ংক্রিয়",
+    "help": "সহায়তা",
+    "close": "বন্ধ করুন",
+    "installApple": "Safari-তে শেয়ার → হোম স্ক্রিনে যোগ করুন → যোগ করুন চাপুন।",
+    "installAndroid": "Chrome-এ ⋮ মেনু খুলুন, ইনস্টল করুন বা হোম স্ক্রিনে যোগ করুন বেছে নিন এবং নির্দেশনা অনুসরণ করুন।",
+    "download": "অফলাইনে ব্যবহারের জন্য HTML ডাউনলোড করুন",
+    "browserUpdates": "ব্রাউজার প্রতিবার খোলার সময় আপডেট খোঁজে।",
+    "updates": "ইনস্টল করা অ্যাপ আপডেট করতে “আপডেট খুঁজুন ও ইনস্টল করুন” বেছে নিন। পরের বার খুললে নতুন সংস্করণ চালু হবে।",
+    "downloadHelp": "বর্তমান সংস্করণ অফলাইন HTML ফাইল হিসেবে রাখুন। ডাউনলোড করলে ইনস্টল করা অ্যাপ আপডেট হয় না। আপডেটের পর আবার ডাউনলোড করুন।",
+    "fixedVersion": "ইন্টারনেট সংযোগ থাকলেও HTML ফাইল নিজে থেকে আপডেট হয় না। নতুন সংস্করণের জন্য আবার ডাউনলোড করুন।",
+    "author": "TaiOne নামটি শুনতে তাইওয়ানের মতো। আশা করি এই ছোট ছোট টুলগুলো আপনার ভালো লাগলে তাইওয়ানকেও আরেকটু বেশি ভালো লাগবে।",
+    "otherApps": "TaiOne-এর আরও অ্যাপ ↗",
+    "feedback": "সমস্যা জানান / পরামর্শ / নতুন অ্যাপের অনুরোধ",
+    "checkUpdate": "আপডেট খুঁজুন ও ইনস্টল করুন",
+    "checking": "যাচাই চলছে…",
+    "latest": "আপনার কাছে সর্বশেষ সংস্করণ আছে।",
+    "updated": "পরের বার অ্যাপ খুললে নতুন সংস্করণ চালু হবে।",
+    "updateFailed": "আপডেট হয়নি। সংযোগ দেখে আবার চেষ্টা করুন।",
+    "share": "শেয়ার করুন",
+    "copiedLink": "লিঙ্ক কপি হয়েছে",
+    "copyFailed": "কপি করা যায়নি",
+    "prefsTitle": "পছন্দসমূহ",
+    "wakeLock": "স্ক্রিন চালু রাখুন",
+    "wakeLockHint": "সমর্থিত ব্রাউজারে পরীক্ষার সময় স্ক্রিন বন্ধ হতে দেয় না।",
+    "wakeLockActive": "স্ক্রিন চালু রাখা সক্রিয়।",
+    "wakeLockUnsupported": "এই ব্রাউজারে সমর্থিত নয়।",
+    "hudHint": "সোয়াইপে বদলান · ট্যাপে লুকান",
+    "tapToRestore": "কন্ট্রোল লুকানো — ট্যাপ করুন বা Esc চাপুন",
+    "stageLabel": "স্ক্রিন পরীক্ষার পৃষ্ঠ",
+    "patternsLabel": "পরীক্ষার প্যাটার্ন",
+    "controlsLabel": "নিয়ন্ত্রণ",
+    "hideHud": "কন্ট্রোল লুকান",
+    "fullscreen": "ফুলস্ক্রিন",
+    "exitFullscreen": "ফুলস্ক্রিন বন্ধ করুন",
+    "fullscreenUnavailable": "ফুলস্ক্রিন উপলব্ধ নয়",
+    "prev": "আগের প্যাটার্ন",
+    "next": "পরের প্যাটার্ন",
+    "optHoriz": "আনুভূমিক",
+    "optVert": "উল্লম্ব",
+    "optDark": "গাঢ়",
+    "optLight": "হালকা",
+    "modeWhite": "বিশুদ্ধ সাদা",
+    "tipWhite": "সমান উজ্জ্বলতা, রঙের আভা ও ধুলা",
+    "modeBlack": "বিশুদ্ধ কালো",
+    "tipBlack": "ব্যাকলাইট ব্লিড ও উজ্জ্বল পিক্সেল",
+    "modeRed": "বিশুদ্ধ লাল",
+    "tipRed": "লাল সাবপিক্সেল ও ডেড পিক্সেল",
+    "modeGreen": "বিশুদ্ধ সবুজ",
+    "tipGreen": "সবুজ সাবপিক্সেল ও ডেড পিক্সেল",
+    "modeBlue": "বিশুদ্ধ নীল",
+    "tipBlue": "নীল সাবপিক্সেল ও ক্ষয় পরীক্ষা",
+    "modeGray": "২৫৬ ধাপ গ্রেস্কেল",
+    "tipGray": "গ্রেডিয়েন্টের মসৃণতা ও ব্যান্ডিং",
+    "modeChecker": "চেকারবোর্ড কনট্রাস্ট",
+    "tipChecker": "ANSI কনট্রাস্ট ও তীক্ষ্ণতা",
+    "modeGrid": "জ্যামিতিক গ্রিড",
+    "tipGrid": "প্রান্তের মাপ ও অনুপাত",
+    "topicModes": "**৮টি হার্ডওয়্যার প্যাটার্ন।** সাদা, কালো, লাল, সবুজ, নীল, ২৫৬ ধাপ গ্রেস্কেল, চেকারবোর্ড ও 1px গ্রিড।",
+    "topicHud": "**ঝামেলাহীন ভিউ।** বদলাতে সোয়াইপ করুন এবং **কন্ট্রোল লুকাতে বা দেখাতে** ট্যাপ করুন।",
+    "topicInspect": "**পরামর্শ।** উজ্জ্বলতা সর্বোচ্চ রাখুন, অন্ধকারে কালো পর্দা পরীক্ষা করুন ও **1px চেকারবোর্ড** এবং **গ্রিড** দেখুন।",
+    "topicPrivacy": "**অফলাইন ও নিরাপদ।** সব কাজ আপনার ডিভাইসেই হয়, কোনো ডেটা পাঠানো হয় না।",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "অপ্রত্যাশিত ত্রুটি। পুনরায় লোড করুন।",
+    "reloadApp": "রিসেট ও রিলোড"
+  },
+  "id": {
+    "name": "Bahasa Indonesia",
+    "appTitle": "Cek Layar",
+    "pastTitle": "Riwayat versi",
+    "pastCurrent": "Versi saat ini",
+    "pastHint": "Buka versi tetap di tab baru dengan pengaturan terpisah atau unduh file HTML. Versi saat ini tidak berubah.",
+    "openPast": "Buka",
+    "savePast": "Unduh",
+    "pastAll": "Tampilkan semua versi",
+    "pastLoading": "Memuat…",
+    "pastEmpty": "Belum ada versi sebelumnya.",
+    "pastUnavailable": "Periksa koneksi internet dan buka kembali riwayat versi.",
+    "language": "Bahasa",
+    "auto": "Otomatis",
+    "help": "Bantuan",
+    "close": "Tutup",
+    "installApple": "Di Safari, ketuk Bagikan → Tambah ke Layar Utama → Tambah.",
+    "installAndroid": "Di Chrome, buka menu ⋮, pilih Instal atau Tambahkan ke layar utama, lalu ikuti petunjuknya.",
+    "download": "Unduh HTML untuk penggunaan offline",
+    "browserUpdates": "Browser memeriksa pembaruan setiap kali dibuka.",
+    "updates": "Untuk memperbarui aplikasi terinstal, pilih “Periksa dan instal pembaruan”. Versi baru berlaku saat aplikasi dibuka kembali.",
+    "downloadHelp": "Simpan versi saat ini sebagai HTML luring. Unduhan tidak memperbarui aplikasi terinstal. Unduh kembali setelah memperbarui aplikasi.",
+    "fixedVersion": "File HTML tidak diperbarui otomatis meskipun terhubung ke internet. Unduh lagi untuk mendapatkan versi yang lebih baru.",
+    "author": "TaiOne terdengar seperti Taiwan. Jika Anda menyukai alat-alat kecil ini, semoga Anda juga makin menyukai Taiwan.",
+    "otherApps": "Aplikasi lain oleh TaiOne ↗",
+    "feedback": "Laporkan masalah / saran / ide aplikasi",
+    "checkUpdate": "Periksa dan instal pembaruan",
+    "checking": "Memeriksa…",
+    "latest": "Versi sudah terbaru.",
+    "updated": "Pembaruan akan diterapkan saat aplikasi dibuka kembali.",
+    "updateFailed": "Pembaruan gagal. Periksa koneksi dan coba lagi.",
+    "share": "Bagikan alat ini",
+    "copiedLink": "Tautan disalin",
+    "copyFailed": "Gagal menyalin",
+    "prefsTitle": "Preferensi",
+    "wakeLock": "Tetap nyalakan layar",
+    "wakeLockHint": "Mencegah layar mati saat pengecekan bila didukung.",
+    "wakeLockActive": "Layar tetap aktif.",
+    "wakeLockUnsupported": "Tidak didukung browser ini.",
+    "hudHint": "Geser untuk ganti · Ketuk untuk sembunyi",
+    "tapToRestore": "Kontrol tersembunyi — ketuk layar atau Esc",
+    "stageLabel": "Area cek layar",
+    "patternsLabel": "Pola uji",
+    "controlsLabel": "Kontrol",
+    "hideHud": "Sembunyikan kontrol",
+    "fullscreen": "Layar penuh",
+    "exitFullscreen": "Keluar layar penuh",
+    "fullscreenUnavailable": "Layar penuh tidak tersedia",
+    "prev": "Pola sebelumnya",
+    "next": "Pola berikutnya",
+    "optHoriz": "H",
+    "optVert": "V",
+    "optDark": "Gelap",
+    "optLight": "Terang",
+    "modeWhite": "Putih Murni",
+    "tipWhite": "Keseragaman, warna, debu & noda",
+    "modeBlack": "Hitam Murni",
+    "tipBlack": "Light bleed & piksel terang macet",
+    "modeRed": "Merah Murni",
+    "tipRed": "Subpiksel merah & piksel mati",
+    "modeGreen": "Hijau Murni",
+    "tipGreen": "Subpiksel hijau & piksel mati",
+    "modeBlue": "Biru Murni",
+    "tipBlue": "Subpiksel biru & keausan",
+    "modeGray": "Abu-abu 256 Langkah",
+    "tipGray": "Kehalusan gradasi & banding",
+    "modeChecker": "Catur Kontras",
+    "tipChecker": "Kontras ANSI, ketajaman & crosstalk",
+    "modeGrid": "Kisi Geometri",
+    "tipGrid": "Potongan tepi & rasio aspek",
+    "topicModes": "**8 pola perangkat keras.** Putih, hitam, merah, hijau, biru, abu-abu 256 langkah, papan catur, dan kisi 1px.",
+    "topicHud": "**Bebas gangguan.** Geser kiri/kanan untuk mengganti dan ketuk layar untuk **menyembunyikan atau menampilkan kontrol**.",
+    "topicInspect": "**Tips.** Atur kecerahan maksimal, cek hitam di ruang gelap, lalu pakai **catur 1px** dan **kisi** untuk tepi dan ketajaman.",
+    "topicPrivacy": "**Offline & privat.** Semua berjalan lokal tanpa unggahan data.",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "Terjadi kesalahan. Muat ulang untuk lanjut.",
+    "reloadApp": "Reset & muat ulang"
+  },
+  "vi": {
+    "name": "Tiếng Việt",
+    "appTitle": "Kiểm tra màn hình",
+    "pastTitle": "Lịch sử phiên bản",
+    "pastCurrent": "Phiên bản hiện tại",
+    "pastHint": "Mở phiên bản cố định trong thẻ mới với cài đặt riêng hoặc tải tệp HTML. Phiên bản hiện tại không thay đổi.",
+    "openPast": "Mở",
+    "savePast": "Tải xuống",
+    "pastAll": "Hiện tất cả phiên bản",
+    "pastLoading": "Đang tải…",
+    "pastEmpty": "Chưa có phiên bản cũ.",
+    "pastUnavailable": "Kiểm tra kết nối rồi mở lại lịch sử phiên bản.",
+    "language": "Ngôn ngữ",
+    "auto": "Tự động",
+    "help": "Hướng dẫn",
+    "close": "Đóng",
+    "installApple": "Trong Safari, chạm Chia sẻ → Thêm vào MH chính → Thêm.",
+    "installAndroid": "Trong Chrome, mở trình đơn ⋮, chọn Cài đặt hoặc Thêm vào màn hình chính rồi làm theo hướng dẫn.",
+    "download": "Tải tệp HTML dùng ngoại tuyến",
+    "browserUpdates": "Trình duyệt kiểm tra cập nhật mỗi khi mở.",
+    "updates": "Để cập nhật ứng dụng đã cài, chọn “Kiểm tra và cài đặt bản cập nhật”. Phiên bản mới có hiệu lực vào lần mở tiếp theo.",
+    "downloadHelp": "Lưu phiên bản hiện tại dưới dạng HTML ngoại tuyến. Việc tải xuống không cập nhật ứng dụng đã cài. Hãy tải lại tệp sau khi cập nhật.",
+    "fixedVersion": "Tệp HTML không tự cập nhật ngay cả khi có mạng. Hãy tải lại để dùng phiên bản mới hơn.",
+    "author": "TaiOne nghe gần giống Taiwan, tên tiếng Anh của Đài Loan. Nếu bạn thích những công cụ nhỏ này, hy vọng bạn cũng sẽ yêu Đài Loan thêm một chút.",
+    "otherApps": "Ứng dụng khác của TaiOne ↗",
+    "feedback": "Báo lỗi / góp ý / đề xuất ứng dụng",
+    "checkUpdate": "Kiểm tra và cài đặt bản cập nhật",
+    "checking": "Đang kiểm tra…",
+    "latest": "Bạn đang dùng phiên bản mới nhất.",
+    "updated": "Bản cập nhật sẽ có hiệu lực khi mở ứng dụng lần tới.",
+    "updateFailed": "Không thể cập nhật. Hãy kiểm tra kết nối và thử lại.",
+    "share": "Chia sẻ công cụ",
+    "copiedLink": "Đã sao chép liên kết",
+    "copyFailed": "Không sao chép được",
+    "prefsTitle": "Tùy chọn",
+    "wakeLock": "Giữ màn hình luôn sáng",
+    "wakeLockHint": "Ngăn tắt màn hình khi kiểm tra nếu trình duyệt hỗ trợ.",
+    "wakeLockActive": "Đang giữ màn hình sáng.",
+    "wakeLockUnsupported": "Trình duyệt này không hỗ trợ.",
+    "hudHint": "Vuốt để đổi · Chạm để ẩn thanh điều khiển",
+    "tapToRestore": "Đã ẩn điều khiển — chạm màn hình hoặc Esc",
+    "stageLabel": "Bề mặt kiểm tra màn hình",
+    "patternsLabel": "Mẫu kiểm tra",
+    "controlsLabel": "Điều khiển",
+    "hideHud": "Ẩn điều khiển",
+    "fullscreen": "Toàn màn hình",
+    "exitFullscreen": "Thoát toàn màn hình",
+    "fullscreenUnavailable": "Không hỗ trợ toàn màn hình",
+    "prev": "Mẫu trước",
+    "next": "Mẫu tiếp",
+    "optHoriz": "Ngang",
+    "optVert": "Dọc",
+    "optDark": "Tối",
+    "optLight": "Sáng",
+    "modeWhite": "Trắng thuần",
+    "tipWhite": "Độ đều, ám màu, bụi & đốm sáng",
+    "modeBlack": "Đen thuần",
+    "tipBlack": "Hở sáng & điểm chết sáng",
+    "modeRed": "Đỏ thuần",
+    "tipRed": "Điểm ảnh phụ đỏ & điểm chết",
+    "modeGreen": "Xanh lá thuần",
+    "tipGreen": "Điểm ảnh phụ xanh lá & điểm chết",
+    "modeBlue": "Xanh dương thuần",
+    "tipBlue": "Điểm ảnh phụ xanh dương & lão hóa",
+    "modeGray": "256 mức xám",
+    "tipGray": "Độ mượt dải chuyển & sọc màu",
+    "modeChecker": "Cờ vua tương phản",
+    "tipChecker": "Tương phản ANSI, độ nét & nhiễu",
+    "modeGrid": "Lưới hình học",
+    "tipGrid": "Căn viền, cắt góc & tỷ lệ",
+    "topicModes": "**8 mẫu kiểm tra phần cứng.** Trắng, đen, đỏ, xanh lá, xanh dương, 256 mức xám, bàn cờ và lưới 1px.",
+    "topicHud": "**Không vướng mắt.** Vuốt trái/phải để đổi và chạm nền để **ẩn hoặc hiện điều khiển**.",
+    "topicInspect": "**Mẹo kiểm tra.** Tăng độ sáng tối đa, soi đen trong phòng tối và dùng **cờ vua 1px** cùng **lưới** để xem độ nét.",
+    "topicPrivacy": "**Ngoại tuyến & riêng tư.** Chạy hoàn toàn trên máy, không tải lên dữ liệu.",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "Đã xảy ra lỗi. Hãy tải lại trang.",
+    "reloadApp": "Đặt lại & tải lại"
+  },
+  "th": {
+    "name": "ไทย",
+    "appTitle": "ตรวจหน้าจอ",
+    "pastTitle": "ประวัติเวอร์ชัน",
+    "pastCurrent": "เวอร์ชันปัจจุบัน",
+    "pastHint": "เปิดเวอร์ชันเก่าที่ไม่อัปเดตอัตโนมัติในแท็บใหม่โดยแยกการตั้งค่า หรือดาวน์โหลดไฟล์ HTML เวอร์ชันปัจจุบันจะไม่เปลี่ยนแปลง",
+    "openPast": "เปิด",
+    "savePast": "ดาวน์โหลด",
+    "pastAll": "แสดงทุกเวอร์ชัน",
+    "pastLoading": "กำลังโหลด…",
+    "pastEmpty": "ไม่มีเวอร์ชันเก่าให้ใช้",
+    "pastUnavailable": "ตรวจสอบการเชื่อมต่อแล้วเปิดประวัติเวอร์ชันอีกครั้ง",
+    "language": "ภาษา",
+    "auto": "อัตโนมัติ",
+    "help": "วิธีใช้",
+    "close": "ปิด",
+    "installApple": "ใน Safari แตะแชร์ → เพิ่มไปยังหน้าจอโฮม → เพิ่ม",
+    "installAndroid": "ใน Chrome ให้เปิดเมนู ⋮ เลือกติดตั้งหรือเพิ่มลงในหน้าจอหลัก แล้วทำตามคำแนะนำ",
+    "download": "ดาวน์โหลด HTML สำหรับใช้ออฟไลน์",
+    "browserUpdates": "เบราว์เซอร์จะตรวจสอบการอัปเดตทุกครั้งที่เปิด",
+    "updates": "หากต้องการอัปเดตแอปที่ติดตั้ง ให้เลือก “ตรวจสอบและติดตั้งการอัปเดต” เวอร์ชันใหม่จะมีผลเมื่อเปิดครั้งถัดไป",
+    "downloadHelp": "บันทึกเวอร์ชันปัจจุบันเป็นไฟล์ HTML ออฟไลน์ การดาวน์โหลดจะไม่อัปเดตแอปที่ติดตั้ง โปรดดาวน์โหลดไฟล์อีกครั้งหลังอัปเดต",
+    "fixedVersion": "ไฟล์ HTML จะไม่อัปเดตอัตโนมัติแม้จะเชื่อมต่ออินเทอร์เน็ต หากต้องการเวอร์ชันใหม่ ให้ดาวน์โหลดอีกครั้ง",
+    "author": "TaiOne ออกเสียงคล้ายกับคำว่าไต้หวัน ถ้าคุณชอบเครื่องมือเล็ก ๆ เหล่านี้ ก็หวังว่าคุณจะชอบไต้หวันมากขึ้นอีกนิดด้วย",
+    "otherApps": "แอปอื่นของ TaiOne ↗",
+    "feedback": "แจ้งปัญหา / ข้อเสนอแนะ / ขอแอปใหม่",
+    "checkUpdate": "ตรวจสอบและติดตั้งการอัปเดต",
+    "checking": "กำลังตรวจสอบ…",
+    "latest": "คุณใช้เวอร์ชันล่าสุดแล้ว",
+    "updated": "เวอร์ชันใหม่จะมีผลเมื่อเปิดแอปครั้งถัดไป",
+    "updateFailed": "อัปเดตไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
+    "share": "แชร์เครื่องมือนี้",
+    "copiedLink": "คัดลอกลิงก์แล้ว",
+    "copyFailed": "คัดลอกไม่สำเร็จ",
+    "prefsTitle": "การตั้งค่า",
+    "wakeLock": "เปิดหน้าจอค้างไว้",
+    "wakeLockHint": "ป้องกันหน้าจอดับระหว่างตรวจหากเบราว์เซอร์รองรับ",
+    "wakeLockActive": "เปิดใช้งานกันจอดับแล้ว",
+    "wakeLockUnsupported": "เบราว์เซอร์นี้ไม่รองรับ",
+    "hudHint": "ปัดเพื่อเปลี่ยน · แตะเพื่อซ่อนแผงควบคุม",
+    "tapToRestore": "ซ่อนแผงควบคุมอยู่ — แตะหน้าจอหรือกด Esc",
+    "stageLabel": "พื้นที่ตรวจหน้าจอ",
+    "patternsLabel": "รูปแบบการตรวจ",
+    "controlsLabel": "แผงควบคุม",
+    "hideHud": "ซ่อนแผงควบคุม",
+    "fullscreen": "เต็มจอ",
+    "exitFullscreen": "ออกจากเต็มจอ",
+    "fullscreenUnavailable": "ไม่รองรับโหมดเต็มจอ",
+    "prev": "รูปแบบก่อนหน้า",
+    "next": "รูปแบบถัดไป",
+    "optHoriz": "แนวนอน",
+    "optVert": "แนวตั้ง",
+    "optDark": "มืด",
+    "optLight": "สว่าง",
+    "modeWhite": "สีขาวล้วน",
+    "tipWhite": "ความสม่ำเสมอ สีเพี้ยน ฝุ่นและจุดสว่าง",
+    "modeBlack": "สีดำล้วน",
+    "tipBlack": "แสงรั่วและจุดสว่างค้าง",
+    "modeRed": "สีแดงล้วน",
+    "tipRed": "พิกเซลย่อยสีแดงและจุดเสีย",
+    "modeGreen": "สีเขียวล้วน",
+    "tipGreen": "พิกเซลย่อยสีเขียวและจุดเสีย",
+    "modeBlue": "สีน้ำเงินล้วน",
+    "tipBlue": "พิกเซลย่อยสีน้ำเงินและการเสื่อม",
+    "modeGray": "ไล่ระดับเทา 256",
+    "tipGray": "ความเนียนของเฉดเทาและแถบสี",
+    "modeChecker": "ตารางหมากรุก",
+    "tipChecker": "คอนทราสต์ ANSI และความคมชัด",
+    "modeGrid": "เส้นกริดเรขาคณิต",
+    "tipGrid": "ตรวจขอบจอและสัดส่วน",
+    "topicModes": "**8 รูปแบบตรวจฮาร์ดแวร์** ขาว ดำ แดง เขียว น้ำเงิน เทา 256 ระดับ ตารางหมากรุก และกริด 1px",
+    "topicHud": "**ไร้มุมรบกวน** ปัดซ้าย/ขวาเพื่อเปลี่ยน แล้วแตะพื้นที่ว่างเพื่อ**ซ่อนหรือแสดงแผงควบคุม**",
+    "topicInspect": "**คำแนะนำ** ปรับความสว่างสูงสุด ตรวจสีดำในที่มืด และใช้**ตาราง 1px** กับ**กริด**ตรวจขอบจอ",
+    "topicPrivacy": "**ออฟไลน์และเป็นส่วนตัว** ทำงานในเครื่องทั้งหมด ไม่มีการอัปโหลดข้อมูล",
+    "shortcutsLine": "← / → · 1–8 · H / Space · F · O · ? · Esc",
+    "unexpectedError": "เกิดข้อผิดพลาด โปรดโหลดหน้าใหม่",
+    "reloadApp": "รีเซ็ตและโหลดใหม่"
+  }
+};
+
+function matchLanguage(tag) {
+  if (!tag) return;
+  const [base, ...parts] = tag.toLowerCase().replaceAll('_', '-').split('-');
+  if (base === 'zh') {
+    if (parts.includes('hant')) return 'zh-TW';
+    if (parts.includes('hans')) return 'zh-CN';
+    return parts.some(part => ['tw', 'hk', 'mo'].includes(part)) ? 'zh-TW' : 'zh-CN';
+  }
+  if (Object.hasOwn(messages, base)) return base;
+}
+
+function detectLanguage(preferences, language) {
+  const primary = preferences?.[0] || language;
+  return matchLanguage(primary) || 'en';
+}
+
+if (typeof module !== 'undefined') module.exports = { messages, matchLanguage, detectLanguage };
+</script>
+<script>
+'use strict';
+
+// Release stage label is shown beside RELEASE without altering version.js format.
+const RELEASE_STAGE = 'Beta';
+const SCHEMA_VERSION = 1;
+const langStorageKey = 'screen-check.language';
+const prefsStorageKey = 'screen-check.prefs';
+
+const MODES = Object.freeze([
+  { id: 'white', hex: '#FFFFFF', rgb: 'RGB 255, 255, 255', theme: '#ffffff', tone: 'light', nameKey: 'modeWhite', tipKey: 'tipWhite' },
+  { id: 'black', hex: '#000000', rgb: 'RGB 0, 0, 0', theme: '#000000', tone: 'dark', nameKey: 'modeBlack', tipKey: 'tipBlack' },
+  { id: 'red', hex: '#FF0000', rgb: 'RGB 255, 0, 0', theme: '#ff0000', tone: 'dark', nameKey: 'modeRed', tipKey: 'tipRed' },
+  { id: 'green', hex: '#00FF00', rgb: 'RGB 0, 255, 0', theme: '#00ff00', tone: 'light', nameKey: 'modeGreen', tipKey: 'tipGreen' },
+  { id: 'blue', hex: '#0000FF', rgb: 'RGB 0, 0, 255', theme: '#0000ff', tone: 'dark', nameKey: 'modeBlue', tipKey: 'tipBlue' },
+  { id: 'gray', hex: '0–255', rgb: '256 STEPS', theme: '#111111', tone: 'dark', nameKey: 'modeGray', tipKey: 'tipGray' },
+  { id: 'checker', hex: '#000 / #FFF', rgb: 'ANSI', theme: '#111111', tone: 'dark', nameKey: 'modeChecker', tipKey: 'tipChecker' },
+  { id: 'grid', hex: '1PX', rgb: 'GRATICULE', theme: '#000000', tone: 'dark', nameKey: 'modeGrid', tipKey: 'tipGrid' }
+]);
+
+const SUB_OPTION_DEFS = Object.freeze({
+  gray: {
+    key: 'grayDir',
+    options: [
+      { value: 'h', labelKey: 'optHoriz', fallback: 'H' },
+      { value: 'v', labelKey: 'optVert', fallback: 'V' }
+    ]
+  },
+  checker: {
+    key: 'checkerSize',
+    options: [
+      { value: '8', label: '8×8' },
+      { value: '16', label: '16×16' },
+      { value: '1px', label: '1px' }
+    ]
+  },
+  grid: {
+    key: 'gridTone',
+    options: [
+      { value: 'dark', labelKey: 'optDark', fallback: 'Dark' },
+      { value: 'light', labelKey: 'optLight', fallback: 'Light' }
+    ]
+  }
+});
+
+const el = id => document.getElementById(id);
+
+const stage = el('stage');
+const canvas = el('patternCanvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+const rulerOverlay = el('rulerOverlay');
+const hud = el('hud');
+const language = el('language');
+const dialog = document.querySelector('dialog');
+const subOptionsBox = el('subOptions');
+const toastEl = el('toast');
+const errorBanner = el('errorBanner');
+const wakeLockToggle = el('wakeLockToggle');
+const wakeLockNote = el('wakeLockNote');
+const themeMeta = document.querySelector('meta[name="theme-color"]');
+
+const DEFAULT_PREFS = Object.freeze({
+  schemaVersion: SCHEMA_VERSION,
+  grayDir: 'h',
+  checkerSize: '8',
+  gridTone: 'dark',
+  wakeLock: false
+});
+
+function loadPrefs() {
+  try {
+    const raw = localStorage.getItem(prefsStorageKey);
+    if (!raw) return { ...DEFAULT_PREFS };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ...DEFAULT_PREFS };
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      grayDir: parsed.grayDir === 'v' ? 'v' : 'h',
+      checkerSize: ['8', '16', '1px'].includes(parsed.checkerSize) ? parsed.checkerSize : '8',
+      gridTone: parsed.gridTone === 'light' ? 'light' : 'dark',
+      wakeLock: parsed.wakeLock === true
+    };
+  } catch {
+    return { ...DEFAULT_PREFS };
+  }
+}
+
+function savePrefs() {
+  try {
+    localStorage.setItem(prefsStorageKey, JSON.stringify(prefs));
+  } catch {}
+}
+
+let choice = matchLanguage(new URLSearchParams(location.search).get('lang'));
+try { choice ||= matchLanguage(localStorage.getItem(langStorageKey)); } catch {}
+const prefs = loadPrefs();
+let modeIndex = 0;
+let hudVisible = true;
+let toastTimer = null;
+let wakeLockSentinel = null;
+let lastPointerDown = null;
+let suppressClick = false;
+let hasShownHideTip = false;
+let resizeRaf = 0;
+
+// Parse optional deep-link #mode=<id> without mutating stored preferences.
+function readHashMode() {
+  try {
+    const hash = location.hash.replace(/^#/, '');
+    if (!hash) return -1;
+    const params = new URLSearchParams(hash);
+    const id = params.get('mode');
+    if (!id) return -1;
+    return MODES.findIndex(m => m.id === id);
+  } catch {
+    return -1;
+  }
+}
+
+const initialHashIdx = readHashMode();
+if (initialHashIdx >= 0) modeIndex = initialHashIdx;
+
+// Populate version badge (RELEASE stays pure 'v001'; stage adds ' · Beta').
+const versionText = RELEASE_STAGE ? `${RELEASE} · ${RELEASE_STAGE}` : RELEASE;
+el('version').textContent = versionText;
+
+language.add(new Option('', 'auto'));
+for (const [code, text] of Object.entries(messages)) {
+  language.add(new Option(text.name, code));
+}
+
+function activeCode() {
+  return choice || detectLanguage(navigator.languages, navigator.language);
+}
+
+function currentDict() {
+  return messages[activeCode()] || messages.en;
+}
+
+function showToast(text) {
+  if (!toastEl || !text) return;
+  toastEl.textContent = text;
+  toastEl.classList.add('is-visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove('is-visible');
+  }, 1800);
+}
+
+// Render R034 help topics safely via DOM nodes (no untrusted innerHTML).
+function renderHelpTopics(t) {
+  const container = el('helpTopics');
+  if (!container) return;
+  container.replaceChildren();
+  const keys = ['topicModes', 'topicHud', 'topicInspect', 'topicPrivacy'];
+  for (const key of keys) {
+    const raw = t[key];
+    if (!raw) continue;
+    const p = document.createElement('p');
+    const parts = raw.split(/\*\*([^*]+)\*\*/g);
+    parts.forEach((part, idx) => {
+      if (!part) return;
+      if (idx % 2 === 1) {
+        const strong = document.createElement('strong');
+        strong.textContent = part;
+        p.append(strong);
+      } else {
+        p.append(document.createTextNode(part));
+      }
+    });
+    container.append(p);
+  }
+}
+
+function renderSubOptions() {
+  const mode = MODES[modeIndex];
+  const def = SUB_OPTION_DEFS[mode.id];
+  const t = currentDict();
+  subOptionsBox.replaceChildren();
+  if (!def) {
+    subOptionsBox.hidden = true;
+    return;
+  }
+  subOptionsBox.hidden = false;
+  for (const opt of def.options) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sub-opt-btn';
+    const active = prefs[def.key] === opt.value;
+    if (active) btn.classList.add('is-active');
+    btn.setAttribute('aria-pressed', String(active));
+    btn.textContent = opt.label || t[opt.labelKey] || opt.fallback;
+    btn.onclick = () => {
+      prefs[def.key] = opt.value;
+      savePrefs();
+      renderSubOptions();
+      syncToneAndMeta();
+      drawPattern();
+    };
+    subOptionsBox.append(btn);
+  }
+}
+
+function syncToneAndMeta() {
+  const mode = MODES[modeIndex];
+  const t = currentDict();
+  const effectiveTone = mode.id === 'grid' && prefs.gridTone === 'light' ? 'light' : mode.tone;
+  const effectiveBg = mode.id === 'grid' && prefs.gridTone === 'light' ? '#ffffff' : mode.theme;
+
+  document.body.dataset.mode = mode.id;
+  document.body.dataset.tone = effectiveTone;
+  hud.dataset.tone = effectiveTone;
+  stage.style.background = effectiveBg;
+  if (themeMeta) themeMeta.setAttribute('content', effectiveBg);
+
+  el('modeIndex').textContent = `${String(modeIndex + 1).padStart(2, '0')} / ${String(MODES.length).padStart(2, '0')}`;
+  el('modeName').textContent = t[mode.nameKey];
+  el('modeTip').textContent = t[mode.tipKey];
+
+  let spec = `${mode.hex} · ${mode.rgb}`;
+  if (mode.id === 'gray') {
+    const dirLabel = prefs.grayDir === 'v' ? t.optVert : t.optHoriz;
+    spec = `0–255 · 256 ${dirLabel}`;
+  } else if (mode.id === 'checker') {
+    spec = `#000 / #FFF · ${prefs.checkerSize}`;
+  } else if (mode.id === 'grid') {
+    const pol = prefs.gridTone === 'light' ? t.optLight : t.optDark;
+    spec = `1px · ${pol}`;
+  }
+  el('modeSpec').textContent = spec;
+
+  rulerOverlay.hidden = !(mode.id === 'gray' && hudVisible);
+  rulerOverlay.classList.toggle('is-vertical', prefs.grayDir === 'v');
+
+  const railButtons = el('patternRail').querySelectorAll('.swatch-btn');
+  railButtons.forEach((btn, idx) => {
+    const active = idx === modeIndex;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+    btn.setAttribute('aria-label', `${String(idx + 1).padStart(2, '0')} ${t[MODES[idx].nameKey]}`);
+  });
+}
+
+function updateWakeLockNote() {
+  const t = currentDict();
+  if (!('wakeLock' in navigator)) {
+    wakeLockNote.textContent = t.wakeLockUnsupported;
+    wakeLockToggle.disabled = true;
+    wakeLockToggle.checked = false;
+    return;
+  }
+  wakeLockToggle.disabled = false;
+  wakeLockToggle.checked = prefs.wakeLock;
+  wakeLockNote.textContent = wakeLockSentinel ? t.wakeLockActive : t.wakeLockHint;
+}
+
+async function applyWakeLock(enabled) {
+  if (!('wakeLock' in navigator)) {
+    updateWakeLockNote();
+    return;
+  }
+  if (!enabled) {
+    if (wakeLockSentinel) {
+      try { await wakeLockSentinel.release(); } catch {}
+      wakeLockSentinel = null;
+    }
+    updateWakeLockNote();
+    return;
+  }
+  if (document.visibilityState !== 'visible') {
+    updateWakeLockNote();
+    return;
+  }
+  try {
+    wakeLockSentinel = await navigator.wakeLock.request('screen');
+    wakeLockSentinel.addEventListener('release', () => {
+      wakeLockSentinel = null;
+      updateWakeLockNote();
+    });
+  } catch {
+    wakeLockSentinel = null;
+  }
+  updateWakeLockNote();
+}
+
+function translate() {
+  const code = activeCode();
+  const t = messages[code] || messages.en;
+  document.documentElement.lang = code;
+  document.documentElement.dir = code === 'ar' ? 'rtl' : 'ltr';
+  document.title = t.appTitle;
+  el('appTitle').textContent = t.appTitle;
+  language.options[0].textContent = t.auto;
+  language.value = choice || 'auto';
+
+  el('language').setAttribute('aria-label', t.language);
+  el('help').setAttribute('aria-label', t.help);
+  el('close').setAttribute('aria-label', t.close);
+  el('hideHud').setAttribute('aria-label', t.hideHud);
+  el('fullscreen').setAttribute('aria-label', document.fullscreenElement ? t.exitFullscreen : t.fullscreen);
+  el('prev').setAttribute('aria-label', t.prev);
+  el('next').setAttribute('aria-label', t.next);
+  stage.setAttribute('aria-label', t.stageLabel);
+  el('patternRail').setAttribute('aria-label', t.patternsLabel);
+  el('hudBottom').setAttribute('aria-label', t.controlsLabel);
+
+  for (const node of document.querySelectorAll('[data-text]')) {
+    const key = node.dataset.text;
+    if (t[key] !== undefined) node.textContent = t[key];
+  }
+
+  renderHelpTopics(t);
+  renderSubOptions();
+  syncToneAndMeta();
+  updateWakeLockNote();
+
+  const fb = el('feedback');
+  if (fb) {
+    const ver = typeof RELEASE === 'string' ? RELEASE : '';
+    const params = new URLSearchParams({ app: 'screen-check', v: ver, lang: code });
+    fb.setAttribute('href', 'https://peterkuo.github.io/webApps/feedback/?' + params.toString());
+  }
+}
+
+function drawPattern() {
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const cssW = Math.max(1, window.innerWidth);
+  const cssH = Math.max(1, window.innerHeight);
+  const w = Math.max(1, Math.round(cssW * dpr));
+  const h = Math.max(1, Math.round(cssH * dpr));
+
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+
+  const mode = MODES[modeIndex];
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+
+  if (mode.id === 'white' || mode.id === 'black' || mode.id === 'red' || mode.id === 'green' || mode.id === 'blue') {
+    ctx.fillStyle = mode.theme;
+    ctx.fillRect(0, 0, w, h);
+    return;
+  }
+
+  if (mode.id === 'gray') {
+    const vertical = prefs.grayDir === 'v';
+    const length = vertical ? h : w;
+    for (let i = 0; i < 256; i++) {
+      const start = Math.floor((i * length) / 256);
+      const end = Math.floor(((i + 1) * length) / 256);
+      if (end <= start) continue;
+      ctx.fillStyle = `rgb(${i},${i},${i})`;
+      if (vertical) ctx.fillRect(0, start, w, end - start);
+      else ctx.fillRect(start, 0, end - start, h);
+    }
+    return;
+  }
+
+  if (mode.id === 'checker') {
+    if (prefs.checkerSize === '1px') {
+      const img = ctx.createImageData(w, h);
+      const data = img.data;
+      for (let y = 0; y < h; y++) {
+        const rowOff = y * w;
+        const yBit = y & 1;
+        for (let x = 0; x < w; x++) {
+          const val = ((x & 1) ^ yBit) === 0 ? 255 : 0;
+          const p = (rowOff + x) * 4;
+          data[p] = val;
+          data[p + 1] = val;
+          data[p + 2] = val;
+          data[p + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      return;
+    }
+    const cols = prefs.checkerSize === '16' ? 16 : 8;
+    const cell = Math.max(1, Math.floor(Math.min(w, h) / cols));
+    const xCount = Math.ceil(w / cell);
+    const yCount = Math.ceil(h / cell);
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ffffff';
+    for (let row = 0; row < yCount; row++) {
+      for (let col = 0; col < xCount; col++) {
+        if ((row + col) % 2 === 0) {
+          ctx.fillRect(col * cell, row * cell, cell, cell);
+        }
+      }
+    }
+    return;
+  }
+
+  if (mode.id === 'grid') {
+    const light = prefs.gridTone === 'light';
+    const bg = light ? '#ffffff' : '#000000';
+    const fg = light ? '#111111' : '#f2f2f2';
+    const fgSub = light ? 'rgba(17,17,17,0.28)' : 'rgba(242,242,242,0.3)';
+    const fgAccent = light ? 'rgba(17,17,17,0.85)' : 'rgba(255,255,255,0.92)';
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Uniform square grid centered on screen
+    const step = Math.max(24, Math.round(Math.min(w, h) / 12));
+    const cx = Math.floor(w / 2);
+    const cy = Math.floor(h / 2);
+
+    ctx.fillStyle = fgSub;
+    for (let x = cx % step; x < w; x += step) {
+      ctx.fillRect(x, 0, 1, h);
+    }
+    for (let y = cy % step; y < h; y += step) {
+      ctx.fillRect(0, y, w, 1);
+    }
+
+    // Center axis crosshair (exact 1px crisp lines)
+    ctx.fillStyle = fg;
+    ctx.fillRect(cx, 0, 1, h);
+    ctx.fillRect(0, cy, w, 1);
+
+    // Exact outer frame to expose bezel bleed / overscan clipping
+    ctx.fillStyle = fgAccent;
+    ctx.fillRect(0, 0, w, 1);
+    ctx.fillRect(0, h - 1, w, 1);
+    ctx.fillRect(0, 0, 1, h);
+    ctx.fillRect(w - 1, 0, 1, h);
+
+    // Concentric aspect-ratio check circles & diagonal lines
+    ctx.strokeStyle = fg;
+    ctx.lineWidth = Math.max(1, Math.round(dpr));
+    const rOuter = Math.max(8, Math.floor(Math.min(w, h) * 0.46));
+    const rInner = Math.max(4, Math.floor(Math.min(w, h) * 0.23));
+    ctx.beginPath();
+    ctx.arc(cx + 0.5, cy + 0.5, rOuter, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = fgSub;
+    ctx.beginPath();
+    ctx.arc(cx + 0.5, cy + 0.5, rInner, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0.5, 0.5);
+    ctx.lineTo(w - 0.5, h - 0.5);
+    ctx.moveTo(w - 0.5, 0.5);
+    ctx.lineTo(0.5, h - 0.5);
+    ctx.stroke();
+
+    // Corner brackets for 1px edge inspection
+    const arm = Math.max(16, Math.round(Math.min(w, h) * 0.05));
+    const inset = Math.max(6, Math.round(8 * dpr));
+    ctx.fillStyle = fgAccent;
+    // top-left
+    ctx.fillRect(inset, inset, arm, 2);
+    ctx.fillRect(inset, inset, 2, arm);
+    // top-right
+    ctx.fillRect(w - inset - arm, inset, arm, 2);
+    ctx.fillRect(w - inset - 2, inset, 2, arm);
+    // bottom-left
+    ctx.fillRect(inset, h - inset - 2, arm, 2);
+    ctx.fillRect(inset, h - inset - arm, 2, arm);
+    // bottom-right
+    ctx.fillRect(w - inset - arm, h - inset - 2, arm, 2);
+    ctx.fillRect(w - inset - 2, h - inset - arm, 2, arm);
+  }
+}
+
+function scheduleDraw() {
+  if (resizeRaf) cancelAnimationFrame(resizeRaf);
+  resizeRaf = requestAnimationFrame(() => {
+    resizeRaf = 0;
+    drawPattern();
+  });
+}
+
+function setMode(nextIndex, announceWhenHidden = false) {
+  const len = MODES.length;
+  modeIndex = ((nextIndex % len) + len) % len;
+  renderSubOptions();
+  syncToneAndMeta();
+  drawPattern();
+  if (announceWhenHidden && !hudVisible) {
+    const t = currentDict();
+    showToast(`${String(modeIndex + 1).padStart(2, '0')}/${len} · ${t[MODES[modeIndex].nameKey]}`);
+  }
+}
+
+function setHudVisible(visible, notifyOnHide = false) {
+  hudVisible = visible;
+  hud.classList.toggle('is-hidden', !visible);
+  rulerOverlay.hidden = !(MODES[modeIndex].id === 'gray' && visible);
+  if (visible) {
+    clearTimeout(toastTimer);
+    toastEl.classList.remove('is-visible');
+  } else if (notifyOnHide && !hasShownHideTip) {
+    hasShownHideTip = true;
+    showToast(currentDict().tapToRestore);
+  }
+}
+
+function cycleSubOption() {
+  const mode = MODES[modeIndex];
+  const def = SUB_OPTION_DEFS[mode.id];
+  if (!def) return;
+  const idx = def.options.findIndex(o => o.value === prefs[def.key]);
+  const next = def.options[(idx + 1) % def.options.length];
+  prefs[def.key] = next.value;
+  savePrefs();
+  renderSubOptions();
+  syncToneAndMeta();
+  drawPattern();
+}
+
+async function toggleFullscreen() {
+  const t = currentDict();
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+    } else if (document.documentElement.requestFullscreen) {
+      await document.documentElement.requestFullscreen();
+    } else {
+      showToast(t.fullscreenUnavailable);
+    }
+  } catch {
+    showToast(t.fullscreenUnavailable);
+  }
+}
+
+function syncFullscreenIcon() {
+  const active = Boolean(document.fullscreenElement);
+  const enter = el('fsEnterIcon');
+  const exit = el('fsExitIcon');
+  if (enter) enter.hidden = active;
+  if (exit) exit.hidden = !active;
+  const t = currentDict();
+  el('fullscreen').setAttribute('aria-label', active ? t.exitFullscreen : t.fullscreen);
+}
+
+async function shareTool() {
+  const t = currentDict();
+  const baseUrl = location.protocol === 'file:'
+    ? 'https://peterkuo.github.io/screen-check/'
+    : `${location.origin}${location.pathname}`;
+  const shareUrl = `${baseUrl}#mode=${MODES[modeIndex].id}`;
+
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: t.appTitle, url: shareUrl });
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    showToast(t.copiedLink);
+    return;
+  } catch {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = shareUrl;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.append(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      showToast(ok ? t.copiedLink : t.copyFailed);
+    } catch {
+      showToast(t.copyFailed);
+    }
+  }
+}
+
+// Event bindings
+language.onchange = () => {
+  choice = matchLanguage(language.value);
+  try {
+    if (choice) localStorage.setItem(langStorageKey, choice);
+    else localStorage.removeItem(langStorageKey);
+  } catch {}
+  if (location.protocol !== 'file:') {
+    const url = new URL(location.href);
+    url.searchParams.delete('lang');
+    history.replaceState(null, '', url);
+  }
+  translate();
+};
+
+window.addEventListener('languagechange', () => {
+  if (!choice) translate();
+});
+
+el('help').onclick = () => {
+  updateWakeLockNote();
+  dialog.showModal();
+};
+
+el('close').onclick = () => dialog.close();
+el('hideHud').onclick = () => setHudVisible(false, true);
+el('fullscreen').onclick = toggleFullscreen;
+el('prev').onclick = () => setMode(modeIndex - 1, true);
+el('next').onclick = () => setMode(modeIndex + 1, true);
+el('shareBtn').onclick = shareTool;
+
+el('reloadApp').onclick = () => {
+  try {
+    localStorage.removeItem(prefsStorageKey);
+  } catch {}
+  Object.assign(prefs, DEFAULT_PREFS);
+  errorBanner.hidden = true;
+  setHudVisible(true, false);
+  setMode(0, false);
+  location.replace(location.href.split('#')[0]);
+};
+
+wakeLockToggle.onchange = () => {
+  prefs.wakeLock = wakeLockToggle.checked;
+  savePrefs();
+  applyWakeLock(prefs.wakeLock);
+};
+
+el('patternRail').querySelectorAll('.swatch-btn').forEach((btn, idx) => {
+  btn.onclick = () => setMode(idx, false);
+});
+
+// Single-finger horizontal swipe & tap-to-toggle HUD on inspection stage
+stage.addEventListener('pointerdown', event => {
+  if (event.button && event.button !== 0) return;
+  lastPointerDown = { x: event.clientX, y: event.clientY, id: event.pointerId };
+  suppressClick = false;
+});
+
+stage.addEventListener('pointerup', event => {
+  if (!lastPointerDown || lastPointerDown.id !== event.pointerId) return;
+  const dx = event.clientX - lastPointerDown.x;
+  const dy = event.clientY - lastPointerDown.y;
+  lastPointerDown = null;
+  if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+    suppressClick = true;
+    const isRtl = document.documentElement.dir === 'rtl';
+    const delta = dx < 0 ? 1 : -1;
+    setMode(modeIndex + (isRtl ? -delta : delta), true);
+  }
+});
+
+stage.addEventListener('pointercancel', () => {
+  lastPointerDown = null;
+});
+
+stage.addEventListener('click', () => {
+  if (suppressClick) {
+    suppressClick = false;
+    return;
+  }
+  setHudVisible(!hudVisible, true);
+});
+
+document.addEventListener('fullscreenchange', syncFullscreenIcon);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (prefs.wakeLock) applyWakeLock(true);
+    scheduleDraw();
+  } else {
+    if (resizeRaf) {
+      cancelAnimationFrame(resizeRaf);
+      resizeRaf = 0;
+    }
+    if (wakeLockSentinel) {
+      wakeLockSentinel.release().catch(() => {});
+      wakeLockSentinel = null;
+    }
+  }
+});
+
+window.addEventListener('resize', scheduleDraw);
+window.addEventListener('hashchange', () => {
+  const idx = readHashMode();
+  if (idx >= 0) setMode(idx, true);
+});
+
+// Keyboard navigation
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+  const tag = event.target?.tagName;
+  if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+  if (dialog.open) {
+    if (event.key === 'Escape') {
+      dialog.close();
+    }
+    return;
+  }
+
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'PageDown') {
+    event.preventDefault();
+    setMode(modeIndex + 1, true);
+  } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp' || event.key === 'PageUp') {
+    event.preventDefault();
+    setMode(modeIndex - 1, true);
+  } else if (event.key >= '1' && event.key <= '8') {
+    event.preventDefault();
+    setMode(Number(event.key) - 1, true);
+  } else if (event.key === 'h' || event.key === 'H') {
+    event.preventDefault();
+    setHudVisible(!hudVisible, true);
+  } else if ((event.key === ' ' || event.key === 'Enter') && event.target === stage) {
+    event.preventDefault();
+    setHudVisible(!hudVisible, true);
+  } else if (event.key === 'f' || event.key === 'F') {
+    event.preventDefault();
+    toggleFullscreen();
+  } else if (event.key === 'o' || event.key === 'O') {
+    event.preventDefault();
+    cycleSubOption();
+  } else if (event.key === '?') {
+    event.preventDefault();
+    updateWakeLockNote();
+    dialog.showModal();
+  } else if (event.key === 'Escape' && !hudVisible) {
+    event.preventDefault();
+    setHudVisible(true, false);
+  }
+});
+
+// Global error escape hatch
+function surfaceError() {
+  if (errorBanner) errorBanner.hidden = false;
+}
+window.addEventListener('error', surfaceError);
+window.addEventListener('unhandledrejection', surfaceError);
+
+translate();
+drawPattern();
+if (prefs.wakeLock) applyWakeLock(true);
+</script>
+</body>
+</html>
