@@ -349,3 +349,17 @@ test('interactive controls with ids in index.html are wired in scripts', () => {
     assert.ok(wired, `Orphan <${tag} id="${id}"> in index.html is never referenced by any script`);
   }
 });
+
+test('v002 review fixes: Space shortcut, mobile 44px rail, OLED gray options, Top Layer toast', () => {
+  const html = read('index.html');
+  const css = read('style.css');
+  const app = read('app.js');
+  assert.match(html, /<dialog\b[\s\S]*?<select id="language"[\s\S]*?<\/dialog>/);
+  assert.doesNotMatch(html, /<header id="hudTop"[\s\S]*?id="language"[\s\S]*?<\/header>/);
+  assert.doesNotMatch(html, /id="hudHint"/);
+  assert.match(html, /id="toast"[^>]*popover="manual"/);
+  assert.match(css, /@media\s*\(max-width:\s*560px\)[\s\S]*?\.nav-btn\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(app, /event\.target === document\.body/);
+  assert.match(app, /value:\s*'50',\s*label:\s*'50%'/);
+  assert.match(app, /value:\s*'5',\s*label:\s*'5%'/);
+});

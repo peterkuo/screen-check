@@ -12,7 +12,7 @@ A minimalist, precision-colorimeter display inspection lightboard built for chec
 3. **Pure Red (`#FF0000`)** — Red subpixel integrity and dead/stuck dots.
 4. **Pure Green (`#00FF00`)** — Green subpixel integrity and dead pixels.
 5. **Pure Blue (`#0000FF`)** — Blue subpixel integrity and emitter wear.
-6. **256-Step Grayscale** — True integer 0–255 luminance steps (horizontal or vertical) for banding and black crush checks.
+6. **256-Step Grayscale & Uniform Gray** — True integer 0–255 luminance steps (`H` / `V`) for banding and black crush, plus uniform `50%` mid-gray (burn-in / DSE) and `5%` dark-gray (OLED mura / uniformity).
 7. **Checkerboard Contrast** — High-precision `8×8`, `16×16`, or native `1px` physical-pixel checkerboard for ANSI contrast, sharpness, and inversion crosstalk.
 8. **Geometry Grid** — Exact 1px edge border, centered crosshair, concentric aspect-ratio circles, and corner brackets (dark or light polarity).
 
@@ -23,7 +23,7 @@ Focused strictly on display hardware inspection (no color-blindness or vision-ac
 - **Swipe left / right** on the inspection surface (or use `←` / `→` / `1`–`8`) to switch patterns.
 - **Tap the open surface** (or press `H` / `Space` / `Esc`) to toggle the floating translucent HUD for 100% unobstructed edge-to-edge inspection.
 - **Fullscreen** button (`F`) expands to full display where supported.
-- **Sub-options** (`O`) cycle Grayscale orientation (`H` / `V`), Checkerboard density (`8×8` / `16×16` / `1px`), and Geometry Grid polarity (`Dark` / `Light`).
+- **Sub-options** (`O`) cycle Grayscale modes (`H` / `V` / `50%` / `5%`), Checkerboard density (`8×8` / `16×16` / `1px`), and Geometry Grid polarity (`Dark` / `Light`).
 - **Share** lives inside **?** Help (keeps the inspection canvas minimal).
 - **Keep screen awake** preference inside **?** Help uses the standard Screen Wake Lock API (no silent audio).
 - Optional URL fragment deep-link: `#mode=white|black|red|green|blue|gray|checker|grid`.

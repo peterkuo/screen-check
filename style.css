@@ -80,12 +80,7 @@ body[data-mode="grid"] .stage { background: #000000; }
 /* Calibration tick ruler overlay for 256-step grayscale */
 .ruler-overlay {
   position: fixed;
-  inset-inline: max(14px, env(safe-area-inset-left));
-  top: 50%;
-  transform: translateY(-50%);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  inset: 0;
   pointer-events: none;
   font-family: var(--mono);
   font-size: 0.78rem;
@@ -94,21 +89,49 @@ body[data-mode="grid"] .stage { background: #000000; }
   z-index: 2;
 }
 
-.ruler-overlay.is-vertical {
-  inset-inline: auto;
-  inset-block: max(112px, calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 78px)) max(156px, calc(env(safe-area-inset-bottom, 0px) + 148px));
-  right: max(18px, env(safe-area-inset-right));
-  top: auto;
-  transform: none;
-  flex-direction: column;
-}
-
 .ruler-overlay span {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
   padding: 2px 6px;
   border-radius: 6px;
   background: rgba(16, 17, 20, 0.72);
   color: #f4f4f0;
   border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.ruler-overlay span:nth-child(1) {
+  left: 0;
+  transform: translate(max(6px, env(safe-area-inset-left)), -50%);
+}
+
+.ruler-overlay span:nth-child(2) { left: 25.098%; }
+.ruler-overlay span:nth-child(3) { left: 50.196%; }
+.ruler-overlay span:nth-child(4) { left: 75.294%; }
+
+.ruler-overlay span:nth-child(5) {
+  left: 100%;
+  transform: translate(calc(-100% - max(6px, env(safe-area-inset-right))), -50%);
+}
+
+.ruler-overlay.is-vertical span {
+  left: auto;
+  right: max(14px, env(safe-area-inset-right));
+  transform: translateY(-50%);
+}
+
+.ruler-overlay.is-vertical span:nth-child(1) {
+  top: 0;
+  transform: translateY(max(6px, env(safe-area-inset-top)));
+}
+
+.ruler-overlay.is-vertical span:nth-child(2) { top: 25.098%; }
+.ruler-overlay.is-vertical span:nth-child(3) { top: 50.196%; }
+.ruler-overlay.is-vertical span:nth-child(4) { top: 75.294%; }
+
+.ruler-overlay.is-vertical span:nth-child(5) {
+  top: 100%;
+  transform: translateY(calc(-100% - max(6px, env(safe-area-inset-bottom))));
 }
 
 .ruler-overlay[hidden] {
@@ -272,13 +295,17 @@ button:active {
 }
 
 #language {
-  min-width: max(7.4rem, 112px);
-  max-width: 10.5rem;
-  font-size: 0.88rem;
+  min-width: max(8rem, 128px);
+  max-width: 100%;
+  font-size: 0.9rem;
   padding-inline: 10px 8px;
   white-space: nowrap;
-  color: var(--hud-ink);
-  background: var(--hud-btn-bg);
+  color: #16181c;
+  background: #e5e7e0;
+}
+
+#language:hover {
+  background: #d9dcd3;
 }
 
 #language option {
@@ -462,11 +489,11 @@ button:active {
   background-position: 3px 3px;
 }
 
-/* Non-shifting floating Toast */
+/* Non-shifting floating Toast (supports Top Layer popover over modal dialogs) */
 .toast {
   position: fixed;
-  left: 50%;
-  bottom: max(152px, calc(env(safe-area-inset-bottom, 0px) + 148px));
+  inset: auto auto max(152px, calc(env(safe-area-inset-bottom, 0px) + 148px)) 50%;
+  margin: 0;
   transform: translate(-50%, 6px);
   padding: 8px 14px;
   border-radius: 999px;
@@ -483,6 +510,10 @@ button:active {
   pointer-events: none;
   z-index: 30;
   transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.toast:popover-open {
+  display: block;
 }
 
 .toast.is-visible {
@@ -611,6 +642,18 @@ p {
   font-weight: 550;
   font-size: 0.94rem;
   cursor: pointer;
+}
+
+.pref-select-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.pref-label-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .pref-row input[type="checkbox"] {
@@ -807,28 +850,46 @@ pre {
 
 @media (max-width: 560px) {
   .hud-top {
-    padding: 6px 8px;
-    gap: 4px 8px;
+    padding: 5px 8px;
+    gap: 6px;
+    flex-wrap: nowrap;
   }
 
   .brand-line {
-    flex-basis: 100%;
-    justify-content: space-between;
+    gap: 2px 6px;
+  }
+
+  .brand-line strong {
+    font-size: 0.92rem;
   }
 
   .header-actions {
-    width: 100%;
-    justify-content: flex-end;
+    gap: 4px;
   }
 
   .hud-bottom {
-    padding: 9px 10px;
+    width: calc(100% - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    margin-inline: max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-left));
+    padding: 8px 4px;
     gap: 6px;
   }
 
+  .hud-meta-row,
+  .hud-tip-row {
+    padding-inline: 6px;
+  }
+
+  .nav-btn {
+    display: none;
+  }
+
+  .pattern-rail {
+    gap: 1px;
+  }
+
   .swatch {
-    width: 19px;
-    height: 19px;
+    width: 22px;
+    height: 22px;
   }
 
   .mode-spec {

@@ -94,12 +94,7 @@ body[data-mode="grid"] .stage { background: #000000; }
 /* Calibration tick ruler overlay for 256-step grayscale */
 .ruler-overlay {
   position: fixed;
-  inset-inline: max(14px, env(safe-area-inset-left));
-  top: 50%;
-  transform: translateY(-50%);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+  inset: 0;
   pointer-events: none;
   font-family: var(--mono);
   font-size: 0.78rem;
@@ -108,21 +103,49 @@ body[data-mode="grid"] .stage { background: #000000; }
   z-index: 2;
 }
 
-.ruler-overlay.is-vertical {
-  inset-inline: auto;
-  inset-block: max(112px, calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 78px)) max(156px, calc(env(safe-area-inset-bottom, 0px) + 148px));
-  right: max(18px, env(safe-area-inset-right));
-  top: auto;
-  transform: none;
-  flex-direction: column;
-}
-
 .ruler-overlay span {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
   padding: 2px 6px;
   border-radius: 6px;
   background: rgba(16, 17, 20, 0.72);
   color: #f4f4f0;
   border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.ruler-overlay span:nth-child(1) {
+  left: 0;
+  transform: translate(max(6px, env(safe-area-inset-left)), -50%);
+}
+
+.ruler-overlay span:nth-child(2) { left: 25.098%; }
+.ruler-overlay span:nth-child(3) { left: 50.196%; }
+.ruler-overlay span:nth-child(4) { left: 75.294%; }
+
+.ruler-overlay span:nth-child(5) {
+  left: 100%;
+  transform: translate(calc(-100% - max(6px, env(safe-area-inset-right))), -50%);
+}
+
+.ruler-overlay.is-vertical span {
+  left: auto;
+  right: max(14px, env(safe-area-inset-right));
+  transform: translateY(-50%);
+}
+
+.ruler-overlay.is-vertical span:nth-child(1) {
+  top: 0;
+  transform: translateY(max(6px, env(safe-area-inset-top)));
+}
+
+.ruler-overlay.is-vertical span:nth-child(2) { top: 25.098%; }
+.ruler-overlay.is-vertical span:nth-child(3) { top: 50.196%; }
+.ruler-overlay.is-vertical span:nth-child(4) { top: 75.294%; }
+
+.ruler-overlay.is-vertical span:nth-child(5) {
+  top: 100%;
+  transform: translateY(calc(-100% - max(6px, env(safe-area-inset-bottom))));
 }
 
 .ruler-overlay[hidden] {
@@ -286,13 +309,17 @@ button:active {
 }
 
 #language {
-  min-width: max(7.4rem, 112px);
-  max-width: 10.5rem;
-  font-size: 0.88rem;
+  min-width: max(8rem, 128px);
+  max-width: 100%;
+  font-size: 0.9rem;
   padding-inline: 10px 8px;
   white-space: nowrap;
-  color: var(--hud-ink);
-  background: var(--hud-btn-bg);
+  color: #16181c;
+  background: #e5e7e0;
+}
+
+#language:hover {
+  background: #d9dcd3;
 }
 
 #language option {
@@ -476,11 +503,11 @@ button:active {
   background-position: 3px 3px;
 }
 
-/* Non-shifting floating Toast */
+/* Non-shifting floating Toast (supports Top Layer popover over modal dialogs) */
 .toast {
   position: fixed;
-  left: 50%;
-  bottom: max(152px, calc(env(safe-area-inset-bottom, 0px) + 148px));
+  inset: auto auto max(152px, calc(env(safe-area-inset-bottom, 0px) + 148px)) 50%;
+  margin: 0;
   transform: translate(-50%, 6px);
   padding: 8px 14px;
   border-radius: 999px;
@@ -497,6 +524,10 @@ button:active {
   pointer-events: none;
   z-index: 30;
   transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.toast:popover-open {
+  display: block;
 }
 
 .toast.is-visible {
@@ -625,6 +656,18 @@ p {
   font-weight: 550;
   font-size: 0.94rem;
   cursor: pointer;
+}
+
+.pref-select-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.pref-label-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .pref-row input[type="checkbox"] {
@@ -821,28 +864,46 @@ pre {
 
 @media (max-width: 560px) {
   .hud-top {
-    padding: 6px 8px;
-    gap: 4px 8px;
+    padding: 5px 8px;
+    gap: 6px;
+    flex-wrap: nowrap;
   }
 
   .brand-line {
-    flex-basis: 100%;
-    justify-content: space-between;
+    gap: 2px 6px;
+  }
+
+  .brand-line strong {
+    font-size: 0.92rem;
   }
 
   .header-actions {
-    width: 100%;
-    justify-content: flex-end;
+    gap: 4px;
   }
 
   .hud-bottom {
-    padding: 9px 10px;
+    width: calc(100% - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    margin-inline: max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-left));
+    padding: 8px 4px;
     gap: 6px;
   }
 
+  .hud-meta-row,
+  .hud-tip-row {
+    padding-inline: 6px;
+  }
+
+  .nav-btn {
+    display: none;
+  }
+
+  .pattern-rail {
+    gap: 1px;
+  }
+
   .swatch {
-    width: 19px;
-    height: 19px;
+    width: 22px;
+    height: 22px;
   }
 
   .mode-spec {
@@ -887,7 +948,7 @@ pre {
       <div class="brand-line">
         <strong id="appTitle">Screen Check</strong>
         <span class="meta-mark" dir="ltr">
-          <span id="version">v001 · Beta</span>
+          <span id="version">v002 · Beta</span>
           <span class="author-by">by TaiOne</span>
         </span>
       </div>
@@ -914,7 +975,6 @@ pre {
             <line x1="3" y1="21" x2="10" y2="14"/>
           </svg>
         </button>
-        <select id="language" aria-label="Language"></select>
         <button id="help" type="button" class="icon-btn help-btn" aria-label="Help" aria-haspopup="dialog">?</button>
       </div>
     </header>
@@ -931,7 +991,6 @@ pre {
 
       <div class="hud-tip-row">
         <span id="modeTip" class="mode-tip">Uniformity, color tint, dust &amp; bright spots</span>
-        <span id="hudHint" class="hud-hint" data-text="hudHint">Swipe to switch · Tap screen to hide HUD</span>
       </div>
 
       <div class="hud-controls-row" dir="ltr">
@@ -959,7 +1018,7 @@ pre {
     </section>
   </div>
 
-  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="toast" class="toast" popover="manual" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <div id="errorBanner" class="error-banner" role="alert" hidden>
     <span id="errorText" data-text="unexpectedError">Unexpected error occurred. Reload to continue.</span>
@@ -990,6 +1049,17 @@ pre {
 
     <div class="prefs-box">
       <h3 data-text="prefsTitle">Preferences</h3>
+      <label class="pref-row pref-select-row" for="language">
+        <span class="pref-label-with-icon">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="2" y1="12" x2="22" y2="12"/>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+          </svg>
+          <span data-text="language">Language</span>
+        </span>
+        <select id="language" aria-label="Language"></select>
+      </label>
       <label class="pref-row" for="wakeLockToggle">
         <input id="wakeLockToggle" type="checkbox">
         <span data-text="wakeLock">Keep screen awake</span>
@@ -1033,7 +1103,7 @@ SOFTWARE.</pre></details>
     </footer>
   </dialog>
 <script>
-const RELEASE = 'v001';
+const RELEASE = 'v002';
 </script>
 <script>
 'use strict';
@@ -2488,7 +2558,9 @@ const SUB_OPTION_DEFS = Object.freeze({
     key: 'grayDir',
     options: [
       { value: 'h', labelKey: 'optHoriz', fallback: 'H' },
-      { value: 'v', labelKey: 'optVert', fallback: 'V' }
+      { value: 'v', labelKey: 'optVert', fallback: 'V' },
+      { value: '50', label: '50%' },
+      { value: '5', label: '5%' }
     ]
   },
   checker: {
@@ -2540,7 +2612,7 @@ function loadPrefs() {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ...DEFAULT_PREFS };
     return {
       schemaVersion: SCHEMA_VERSION,
-      grayDir: parsed.grayDir === 'v' ? 'v' : 'h',
+      grayDir: ['h', 'v', '50', '5'].includes(parsed.grayDir) ? parsed.grayDir : 'h',
       checkerSize: ['8', '16', '1px'].includes(parsed.checkerSize) ? parsed.checkerSize : '8',
       gridTone: parsed.gridTone === 'light' ? 'light' : 'dark',
       wakeLock: parsed.wakeLock === true
@@ -2602,14 +2674,29 @@ function currentDict() {
   return messages[activeCode()] || messages.en;
 }
 
+function hideToast() {
+  clearTimeout(toastTimer);
+  if (!toastEl) return;
+  toastEl.classList.remove('is-visible');
+  if (typeof toastEl.hidePopover === 'function') {
+    try {
+      if (toastEl.matches(':popover-open')) toastEl.hidePopover();
+    } catch {}
+  }
+}
+
 function showToast(text) {
   if (!toastEl || !text) return;
   toastEl.textContent = text;
+  if (typeof toastEl.showPopover === 'function') {
+    try {
+      if (toastEl.matches(':popover-open')) toastEl.hidePopover();
+      toastEl.showPopover();
+    } catch {}
+  }
   toastEl.classList.add('is-visible');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toastEl.classList.remove('is-visible');
-  }, 1800);
+  toastTimer = setTimeout(hideToast, 1800);
 }
 
 // Render R034 help topics safely via DOM nodes (no untrusted innerHTML).
@@ -2655,7 +2742,8 @@ function renderSubOptions() {
     if (active) btn.classList.add('is-active');
     btn.setAttribute('aria-pressed', String(active));
     btn.textContent = opt.label || t[opt.labelKey] || opt.fallback;
-    btn.onclick = () => {
+    btn.onclick = event => {
+      if (event.detail > 0) btn.blur();
       prefs[def.key] = opt.value;
       savePrefs();
       renderSubOptions();
@@ -2666,11 +2754,19 @@ function renderSubOptions() {
   }
 }
 
+function isGrayGradient() {
+  return MODES[modeIndex].id === 'gray' && (prefs.grayDir === 'h' || prefs.grayDir === 'v');
+}
+
 function syncToneAndMeta() {
   const mode = MODES[modeIndex];
   const t = currentDict();
   const effectiveTone = mode.id === 'grid' && prefs.gridTone === 'light' ? 'light' : mode.tone;
-  const effectiveBg = mode.id === 'grid' && prefs.gridTone === 'light' ? '#ffffff' : mode.theme;
+  let effectiveBg = mode.id === 'grid' && prefs.gridTone === 'light' ? '#ffffff' : mode.theme;
+  if (mode.id === 'gray') {
+    if (prefs.grayDir === '50') effectiveBg = '#808080';
+    else if (prefs.grayDir === '5') effectiveBg = '#0d0d0d';
+  }
 
   document.body.dataset.mode = mode.id;
   document.body.dataset.tone = effectiveTone;
@@ -2684,8 +2780,14 @@ function syncToneAndMeta() {
 
   let spec = `${mode.hex} · ${mode.rgb}`;
   if (mode.id === 'gray') {
-    const dirLabel = prefs.grayDir === 'v' ? t.optVert : t.optHoriz;
-    spec = `0–255 · 256 ${dirLabel}`;
+    if (prefs.grayDir === '50') {
+      spec = '#808080 · RGB 128, 128, 128';
+    } else if (prefs.grayDir === '5') {
+      spec = '#0D0D0D · RGB 13, 13, 13';
+    } else {
+      const dirLabel = prefs.grayDir === 'v' ? t.optVert : t.optHoriz;
+      spec = `0–255 · 256 ${dirLabel}`;
+    }
   } else if (mode.id === 'checker') {
     spec = `#000 / #FFF · ${prefs.checkerSize}`;
   } else if (mode.id === 'grid') {
@@ -2694,7 +2796,7 @@ function syncToneAndMeta() {
   }
   el('modeSpec').textContent = spec;
 
-  rulerOverlay.hidden = !(mode.id === 'gray' && hudVisible);
+  rulerOverlay.hidden = !(isGrayGradient() && hudVisible);
   rulerOverlay.classList.toggle('is-vertical', prefs.grayDir === 'v');
 
   const railButtons = el('patternRail').querySelectorAll('.swatch-btn');
@@ -2744,6 +2846,8 @@ async function applyWakeLock(enabled) {
     });
   } catch {
     wakeLockSentinel = null;
+    prefs.wakeLock = false;
+    savePrefs();
   }
   updateWakeLockNote();
 }
@@ -2810,6 +2914,16 @@ function drawPattern() {
   }
 
   if (mode.id === 'gray') {
+    if (prefs.grayDir === '50') {
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
+    if (prefs.grayDir === '5') {
+      ctx.fillStyle = '#0d0d0d';
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
     const vertical = prefs.grayDir === 'v';
     const length = vertical ? h : w;
     for (let i = 0; i < 256; i++) {
@@ -2887,12 +3001,13 @@ function drawPattern() {
     ctx.fillRect(cx, 0, 1, h);
     ctx.fillRect(0, cy, w, 1);
 
-    // Exact outer frame to expose bezel bleed / overscan clipping
+    // Exact outer frame scaled with DPR to stay visible on high-DPI / rounded edges
+    const borderW = Math.max(1, Math.round(dpr));
     ctx.fillStyle = fgAccent;
-    ctx.fillRect(0, 0, w, 1);
-    ctx.fillRect(0, h - 1, w, 1);
-    ctx.fillRect(0, 0, 1, h);
-    ctx.fillRect(w - 1, 0, 1, h);
+    ctx.fillRect(0, 0, w, borderW);
+    ctx.fillRect(0, h - borderW, w, borderW);
+    ctx.fillRect(0, 0, borderW, h);
+    ctx.fillRect(w - borderW, 0, borderW, h);
 
     // Concentric aspect-ratio check circles & diagonal lines
     ctx.strokeStyle = fg;
@@ -2957,10 +3072,9 @@ function setMode(nextIndex, announceWhenHidden = false) {
 function setHudVisible(visible, notifyOnHide = false) {
   hudVisible = visible;
   hud.classList.toggle('is-hidden', !visible);
-  rulerOverlay.hidden = !(MODES[modeIndex].id === 'gray' && visible);
+  rulerOverlay.hidden = !(isGrayGradient() && visible);
   if (visible) {
-    clearTimeout(toastTimer);
-    toastEl.classList.remove('is-visible');
+    hideToast();
   } else if (notifyOnHide && !hasShownHideTip) {
     hasShownHideTip = true;
     showToast(currentDict().tapToRestore);
@@ -3067,10 +3181,22 @@ el('help').onclick = () => {
 };
 
 el('close').onclick = () => dialog.close();
-el('hideHud').onclick = () => setHudVisible(false, true);
-el('fullscreen').onclick = toggleFullscreen;
-el('prev').onclick = () => setMode(modeIndex - 1, true);
-el('next').onclick = () => setMode(modeIndex + 1, true);
+el('hideHud').onclick = event => {
+  if (event.detail > 0) event.currentTarget.blur();
+  setHudVisible(false, true);
+};
+el('fullscreen').onclick = event => {
+  if (event.detail > 0) event.currentTarget.blur();
+  toggleFullscreen();
+};
+el('prev').onclick = event => {
+  if (event.detail > 0) event.currentTarget.blur();
+  setMode(modeIndex - 1, true);
+};
+el('next').onclick = event => {
+  if (event.detail > 0) event.currentTarget.blur();
+  setMode(modeIndex + 1, true);
+};
 el('shareBtn').onclick = shareTool;
 
 el('reloadApp').onclick = () => {
@@ -3091,7 +3217,10 @@ wakeLockToggle.onchange = () => {
 };
 
 el('patternRail').querySelectorAll('.swatch-btn').forEach((btn, idx) => {
-  btn.onclick = () => setMode(idx, false);
+  btn.onclick = event => {
+    if (event.detail > 0) btn.blur();
+    setMode(idx, false);
+  };
 });
 
 // Single-finger horizontal swipe & tap-to-toggle HUD on inspection stage
@@ -3175,7 +3304,10 @@ document.addEventListener('keydown', event => {
   } else if (event.key === 'h' || event.key === 'H') {
     event.preventDefault();
     setHudVisible(!hudVisible, true);
-  } else if ((event.key === ' ' || event.key === 'Enter') && event.target === stage) {
+  } else if (event.key === ' ' && (event.target === stage || event.target === document.body || event.target === document.documentElement)) {
+    event.preventDefault();
+    setHudVisible(!hudVisible, true);
+  } else if (event.key === 'Enter' && event.target === stage) {
     event.preventDefault();
     setHudVisible(!hudVisible, true);
   } else if (event.key === 'f' || event.key === 'F') {

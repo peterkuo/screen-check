@@ -22,7 +22,9 @@ const SUB_OPTION_DEFS = Object.freeze({
     key: 'grayDir',
     options: [
       { value: 'h', labelKey: 'optHoriz', fallback: 'H' },
-      { value: 'v', labelKey: 'optVert', fallback: 'V' }
+      { value: 'v', labelKey: 'optVert', fallback: 'V' },
+      { value: '50', label: '50%' },
+      { value: '5', label: '5%' }
     ]
   },
   checker: {
@@ -74,7 +76,7 @@ function loadPrefs() {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ...DEFAULT_PREFS };
     return {
       schemaVersion: SCHEMA_VERSION,
-      grayDir: parsed.grayDir === 'v' ? 'v' : 'h',
+      grayDir: ['h', 'v', '50', '5'].includes(parsed.grayDir) ? parsed.grayDir : 'h',
       checkerSize: ['8', '16', '1px'].includes(parsed.checkerSize) ? parsed.checkerSize : '8',
       gridTone: parsed.gridTone === 'light' ? 'light' : 'dark',
       wakeLock: parsed.wakeLock === true
@@ -136,14 +138,29 @@ function currentDict() {
   return messages[activeCode()] || messages.en;
 }
 
+function hideToast() {
+  clearTimeout(toastTimer);
+  if (!toastEl) return;
+  toastEl.classList.remove('is-visible');
+  if (typeof toastEl.hidePopover === 'function') {
+    try {
+      if (toastEl.matches(':popover-open')) toastEl.hidePopover();
+    } catch {}
+  }
+}
+
 function showToast(text) {
   if (!toastEl || !text) return;
   toastEl.textContent = text;
+  if (typeof toastEl.showPopover === 'function') {
+    try {
+      if (toastEl.matches(':popover-open')) toastEl.hidePopover();
+      toastEl.showPopover();
+    } catch {}
+  }
   toastEl.classList.add('is-visible');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    toastEl.classList.remove('is-visible');
-  }, 1800);
+  toastTimer = setTimeout(hideToast, 1800);
 }
 
 // Render R034 help topics safely via DOM nodes (no untrusted innerHTML).
@@ -189,7 +206,8 @@ function renderSubOptions() {
     if (active) btn.classList.add('is-active');
     btn.setAttribute('aria-pressed', String(active));
     btn.textContent = opt.label || t[opt.labelKey] || opt.fallback;
-    btn.onclick = () => {
+    btn.onclick = event => {
+      if (event.detail > 0) btn.blur();
       prefs[def.key] = opt.value;
       savePrefs();
       renderSubOptions();
@@ -200,11 +218,19 @@ function renderSubOptions() {
   }
 }
 
+function isGrayGradient() {
+  return MODES[modeIndex].id === 'gray' && (prefs.grayDir === 'h' || prefs.grayDir === 'v');
+}
+
 function syncToneAndMeta() {
   const mode = MODES[modeIndex];
   const t = currentDict();
   const effectiveTone = mode.id === 'grid' && prefs.gridTone === 'light' ? 'light' : mode.tone;
-  const effectiveBg = mode.id === 'grid' && prefs.gridTone === 'light' ? '#ffffff' : mode.theme;
+  let effectiveBg = mode.id === 'grid' && prefs.gridTone === 'light' ? '#ffffff' : mode.theme;
+  if (mode.id === 'gray') {
+    if (prefs.grayDir === '50') effectiveBg = '#808080';
+    else if (prefs.grayDir === '5') effectiveBg = '#0d0d0d';
+  }
 
   document.body.dataset.mode = mode.id;
   document.body.dataset.tone = effectiveTone;
@@ -218,8 +244,14 @@ function syncToneAndMeta() {
 
   let spec = `${mode.hex} · ${mode.rgb}`;
   if (mode.id === 'gray') {
-    const dirLabel = prefs.grayDir === 'v' ? t.optVert : t.optHoriz;
-    spec = `0–255 · 256 ${dirLabel}`;
+    if (prefs.grayDir === '50') {
+      spec = '#808080 · RGB 128, 128, 128';
+    } else if (prefs.grayDir === '5') {
+      spec = '#0D0D0D · RGB 13, 13, 13';
+    } else {
+      const dirLabel = prefs.grayDir === 'v' ? t.optVert : t.optHoriz;
+      spec = `0–255 · 256 ${dirLabel}`;
+    }
   } else if (mode.id === 'checker') {
     spec = `#000 / #FFF · ${prefs.checkerSize}`;
   } else if (mode.id === 'grid') {
@@ -228,7 +260,7 @@ function syncToneAndMeta() {
   }
   el('modeSpec').textContent = spec;
 
-  rulerOverlay.hidden = !(mode.id === 'gray' && hudVisible);
+  rulerOverlay.hidden = !(isGrayGradient() && hudVisible);
   rulerOverlay.classList.toggle('is-vertical', prefs.grayDir === 'v');
 
   const railButtons = el('patternRail').querySelectorAll('.swatch-btn');
@@ -278,6 +310,8 @@ async function applyWakeLock(enabled) {
     });
   } catch {
     wakeLockSentinel = null;
+    prefs.wakeLock = false;
+    savePrefs();
   }
   updateWakeLockNote();
 }
@@ -344,6 +378,16 @@ function drawPattern() {
   }
 
   if (mode.id === 'gray') {
+    if (prefs.grayDir === '50') {
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
+    if (prefs.grayDir === '5') {
+      ctx.fillStyle = '#0d0d0d';
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
     const vertical = prefs.grayDir === 'v';
     const length = vertical ? h : w;
     for (let i = 0; i < 256; i++) {
@@ -421,12 +465,13 @@ function drawPattern() {
     ctx.fillRect(cx, 0, 1, h);
     ctx.fillRect(0, cy, w, 1);
 
-    // Exact outer frame to expose bezel bleed / overscan clipping
+    // Exact outer frame scaled with DPR to stay visible on high-DPI / rounded edges
+    const borderW = Math.max(1, Math.round(dpr));
     ctx.fillStyle = fgAccent;
-    ctx.fillRect(0, 0, w, 1);
-    ctx.fillRect(0, h - 1, w, 1);
-    ctx.fillRect(0, 0, 1, h);
-    ctx.fillRect(w - 1, 0, 1, h);
+    ctx.fillRect(0, 0, w, borderW);
+    ctx.fillRect(0, h - borderW, w, borderW);
+    ctx.fillRect(0, 0, borderW, h);
+    ctx.fillRect(w - borderW, 0, borderW, h);
 
     // Concentric aspect-ratio check circles & diagonal lines
     ctx.strokeStyle = fg;
@@ -491,10 +536,9 @@ function setMode(nextIndex, announceWhenHidden = false) {
 function setHudVisible(visible, notifyOnHide = false) {
   hudVisible = visible;
   hud.classList.toggle('is-hidden', !visible);
-  rulerOverlay.hidden = !(MODES[modeIndex].id === 'gray' && visible);
+  rulerOverlay.hidden = !(isGrayGradient() && visible);
   if (visible) {
-    clearTimeout(toastTimer);
-    toastEl.classList.remove('is-visible');
+    hideToast();
   } else if (notifyOnHide && !hasShownHideTip) {
     hasShownHideTip = true;
     showToast(currentDict().tapToRestore);
@@ -601,10 +645,22 @@ el('help').onclick = () => {
 };
 
 el('close').onclick = () => dialog.close();
-el('hideHud').onclick = () => setHudVisible(false, true);
-el('fullscreen').onclick = toggleFullscreen;
-el('prev').onclick = () => setMode(modeIndex - 1, true);
-el('next').onclick = () => setMode(modeIndex + 1, true);
+el('hideHud').onclick = event => {
+  if (event.detail > 0) event.currentTarget.blur();
+  setHudVisible(false, true);
+};
+el('fullscreen').onclick = event => {
+  if (event.detail > 0) event.currentTarget.blur();
+  toggleFullscreen();
+};
+el('prev').onclick = event => {
+  if (event.detail > 0) event.currentTarget.blur();
+  setMode(modeIndex - 1, true);
+};
+el('next').onclick = event => {
+  if (event.detail > 0) event.currentTarget.blur();
+  setMode(modeIndex + 1, true);
+};
 el('shareBtn').onclick = shareTool;
 
 el('reloadApp').onclick = () => {
@@ -625,7 +681,10 @@ wakeLockToggle.onchange = () => {
 };
 
 el('patternRail').querySelectorAll('.swatch-btn').forEach((btn, idx) => {
-  btn.onclick = () => setMode(idx, false);
+  btn.onclick = event => {
+    if (event.detail > 0) btn.blur();
+    setMode(idx, false);
+  };
 });
 
 // Single-finger horizontal swipe & tap-to-toggle HUD on inspection stage
@@ -709,7 +768,10 @@ document.addEventListener('keydown', event => {
   } else if (event.key === 'h' || event.key === 'H') {
     event.preventDefault();
     setHudVisible(!hudVisible, true);
-  } else if ((event.key === ' ' || event.key === 'Enter') && event.target === stage) {
+  } else if (event.key === ' ' && (event.target === stage || event.target === document.body || event.target === document.documentElement)) {
+    event.preventDefault();
+    setHudVisible(!hudVisible, true);
+  } else if (event.key === 'Enter' && event.target === stage) {
     event.preventDefault();
     setHudVisible(!hudVisible, true);
   } else if (event.key === 'f' || event.key === 'F') {

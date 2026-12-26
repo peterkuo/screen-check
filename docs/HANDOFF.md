@@ -18,7 +18,7 @@
 
 - `index.html`、`style.css`、`app.js`：全螢幕 Canvas 精密檢驗燈板、8 種圖卡、自適應明暗毛玻璃 HUD、單指滑動與點擊隱顯、R034 說明、R053 分享與錯誤逃生列。
 - `locales.js`：18 語系完整介面翻譯。
-- `version.js`：`const RELEASE = 'v001';`（頁首顯示 `v001 · Beta by TaiOne`）。
+- `version.js`：`const RELEASE = 'v002';`（頁首顯示 `v002 · Beta by TaiOne`）。
 - `sw.js`、`site.js`、`download.js`、`versions.js`：雙快取隔離（瀏覽器自動查版 vs 主畫面手動更新）、GoatCounter 單次計數、離線單檔下載、按需歷史版本。
 - `localStorage` 鍵：`screen-check.language`、`screen-check.prefs`（含 `schemaVersion: 1`，全程 `try/catch` 保護與損毀 JSON 自動降級）。
 
@@ -41,10 +41,18 @@ node ../webapp-kit/tools/stability-smoke.mjs screen-check
 
 ## GitHub 儲存庫、分支、Pages 來源、正式網址
 
-- 擁有者／儲存庫：`peterkuo/screen-check`（Public，**待建倉**：因 `gh-throttle` 回報 GitHub 二次速率限制冷卻至 `2026-12-25T08:25:36.172Z` / `16:25:36 CST`，暫未呼叫 `gh repo create`）
+- 擁有者／儲存庫：`peterkuo/screen-check`（Public，已設 `origin`）
 - 分支／Pages 來源：`main` 根目錄
-- 正式網址：`https://peterkuo.github.io/screen-check/`（待發布）
-- 版本：`v001 · Beta`（首發，`history/index.json` 為 `[]`）
+- 正式網址：`https://peterkuo.github.io/screen-check/`
+- 版本：`v002 · Beta`（`history/index.json` 為 `[]`）
+
+## 本次修繕摘要（2026-12-26 · `v002 · Beta`）
+
+依據 `docs/REVIEW.md` 完成關鍵 Bug 與 Top 3 高槓桿修繕：
+1. **修復 `Space` 快捷鍵失靈**：放寬 `Space` 判定至 `stage` / `document.body` / `document.documentElement`，並在滑鼠點擊控制列按鈕後自動 `blur()`（保留鍵盤無障礙操作），開頁直按 `Space` 或選完色票按 `Space` 皆可立即隱藏／顯示 HUD。
+2. **手機端 HUD 瘦身與 44px 色票熱區（R100）**：將低頻 `#language` 移入「？」的 `.prefs-box`（附帶全球通用地球圖示），讓 `#hudTop` 在 390px 手機保持清爽單行；於 `<=560px` 隱藏 `#prev`/`#next` 並調整底部邊距，使 8 顆 `.swatch-btn` 穩達 `≥44×44px`；移除主頁冗餘 `#hudHint` 減少一行高度。
+3. **補齊 OLED 均勻灰階與精準刻度**：於 `gray` 子選項擴充 `50%`（`#808080` 中灰測烙印／DSE）與 `5%`（`#0D0D0D` 暗灰測 OLED Mura），均勻灰模式自動隱藏刻度尺；修正 `#rulerOverlay` 改以全視窗真實百分比定位（`0 / 25.1% / 50.2% / 75.3% / 100%`）；修正 `grid` 模式高 DPR 外框線寬與 Wake Lock 失敗狀態同步。
+4. **Top Layer Toast（R098）**：`#toast` 改採 `popover="manual"`，於 `<dialog>` 開啟時點擊分享複製連結仍可清晰浮現於最頂層。
 
 ## 續做指令（冷卻解除後）
 
@@ -57,7 +65,7 @@ node ../webapp-kit/tools/stability-smoke.mjs screen-check
 
 ## 已測項目與結果、實機待測項目
 
-- 單元／靜態驗證：`node --test tools/verify.mjs` → **19/19 PASS**（含 18 語系完整鍵、離線單檔一致性與白名單、SW 雙快取隔離、GoatCounter 隱私隔離、歷史封存白名單、8 張圖卡與互動控件接線）。
+- 單元／靜態驗證（`v002`）：`node --test tools/verify.mjs` → **20/20 PASS**（含 18 語系完整鍵、離線單檔一致性與白名單、SW 雙快取隔離、GoatCounter 隱私隔離、歷史封存白名單、8 張圖卡與互動控件接線，及 `v002` 修繕回歸驗證）。
 - 靜態穩定度快篩：`node ../webapp-kit/tools/stability-lint.mjs screen-check` → **PASS（0 error, 0 warn）**。
 - 無頭 Edge 混沌煙霧測試：`node ../webapp-kit/tools/stability-smoke.mjs screen-check` → **PASS（5/5 gates）**。
 - 無頭 Edge 核心互動驗證（桌面 `1280×800`、手機直式 `390×844`、手機橫式 `844×390`）：

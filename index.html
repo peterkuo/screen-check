@@ -40,7 +40,7 @@
       <div class="brand-line">
         <strong id="appTitle">Screen Check</strong>
         <span class="meta-mark" dir="ltr">
-          <span id="version">v001 · Beta</span>
+          <span id="version">v002 · Beta</span>
           <span class="author-by">by TaiOne</span>
         </span>
       </div>
@@ -67,7 +67,6 @@
             <line x1="3" y1="21" x2="10" y2="14"/>
           </svg>
         </button>
-        <select id="language" aria-label="Language"></select>
         <button id="help" type="button" class="icon-btn help-btn" aria-label="Help" aria-haspopup="dialog">?</button>
       </div>
     </header>
@@ -84,7 +83,6 @@
 
       <div class="hud-tip-row">
         <span id="modeTip" class="mode-tip">Uniformity, color tint, dust &amp; bright spots</span>
-        <span id="hudHint" class="hud-hint" data-text="hudHint">Swipe to switch · Tap screen to hide HUD</span>
       </div>
 
       <div class="hud-controls-row" dir="ltr">
@@ -112,7 +110,7 @@
     </section>
   </div>
 
-  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="toast" class="toast" popover="manual" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <div id="errorBanner" class="error-banner" role="alert" hidden>
     <span id="errorText" data-text="unexpectedError">Unexpected error occurred. Reload to continue.</span>
@@ -143,6 +141,17 @@
 
     <div class="prefs-box">
       <h3 data-text="prefsTitle">Preferences</h3>
+      <label class="pref-row pref-select-row" for="language">
+        <span class="pref-label-with-icon">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="2" y1="12" x2="22" y2="12"/>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+          </svg>
+          <span data-text="language">Language</span>
+        </span>
+        <select id="language" aria-label="Language"></select>
+      </label>
       <label class="pref-row" for="wakeLockToggle">
         <input id="wakeLockToggle" type="checkbox">
         <span data-text="wakeLock">Keep screen awake</span>
