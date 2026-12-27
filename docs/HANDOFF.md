@@ -78,3 +78,5 @@ node ../webapp-kit/tools/stability-smoke.mjs screen-check
 - iOS Safari 部分版本不支援網頁 Fullscreen API（點擊時顯示低調 Toast 提示，仍可加入主畫面取得獨立滿版視窗）。
 - 瀏覽器 Canvas 的 256 階灰階仍受作業系統色彩管理、HDR／原彩模式與 8-bit / 6-bit+FRC 面板硬體限制影響。
 - 轉正時移除 `RELEASE_STAGE = 'Beta'` 並依流程編下一版發布。
+
+- 2026-12-27 (v003): 依 R105/R154 補齊 `[hidden] { display: none !important; }` / `#toast:not(:popover-open):not(.show)` 防護，`stability-lint` 0 錯誤與 `stability-smoke` 8/8 通過。
